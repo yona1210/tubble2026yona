@@ -3536,6 +3536,17 @@ if(DK_ON){
 window.toggleTheme=function(){ try{ localStorage.setItem('tubbleTheme',DK_ON?'light':'dark'); }catch(e){} location.reload(); };
 (function(){ const set=()=>{ const b=document.getElementById('themeBtn'); if(b) b.textContent=DK_ON?'☀ 밝게 보기':'☾ 블랙 모드'; }; if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',set); else set(); })();
 const NOW=new Date();
+// [v181] 데일리 재고 이력 — 기록 날짜는 탭을 연 날(NOW)이 아니라 실제 오늘. 같은 기록 판정은 파일명 날짜(예: 재고현황_261203 → 261203)
+//  (어제 연 탭에서 오늘 파일을 올리면 NOW가 어제라 전날 기록을 덮어쓰던 문제)
+const DAILY_KEEP=130;   // 품목당 보관 기록 수 (약 6개월치 영업일). 예전 45건은 판매 흐름 12주 평균에 모자랐다
+const realToday=()=>fmt(new Date());
+const dailyFileKey=f=>{ const m=String(f||'').match(/(?:^|[^0-9])(2\d)(\d{2})(\d{2})(?![0-9])/); return m?m[1]+m[2]+m[3]:''; };
+function upsertDailyRec(arr,rec){
+  const fk=dailyFileKey(rec.file);
+  const i=arr.findIndex(h=>{ if(!h) return false; const hk=dailyFileKey(h.file); return (fk&&hk)? hk===fk : h.date===rec.date; });
+  if(i>=0) arr[i]=rec; else arr.push(rec);
+}
+const dailyRecCmp=(a,b)=>String(a.date).localeCompare(String(b.date))||dailyFileKey(a.file).localeCompare(dailyFileKey(b.file));
 // 공통 확인 모달 (confirm() 차단 환경 대응)
 let _cfResolve=null;
 function askConfirm(msg,opts){
@@ -4016,7 +4027,7 @@ let DIRTY=false;        // 파일로 저장되지 않은 변경(메모리상 변
 let SNAPSHOT=null;      // 마지막 파일 저장/불러오기 시점 스냅샷 (파일 시점 되돌리기용)
 function takeSnapshot(){ SNAPSHOT=JSON.stringify({DATA,LEADTIME}); }
 function markDirty(){ DIRTY=true; DATA.meta.updated=fmt(NOW); updateSaveStatus(); }
-function markSaved(){ DIRTY=false; DATA.meta.saved=fmt(NOW); takeSnapshot(); updateSaveStatus(); }
+function markSaved(){ DIRTY=false; DATA.meta.saved=realToday(); takeSnapshot(); updateSaveStatus(); }
 // [v67] 최신 차수 생산원가 단일 기준 (없거나 0이면 fallback)
 // [v92] 원가 항목 이름 매칭 완화 — 재고 품목명과 원가 항목명이 브랜드 접두어(터블/트루클린/이지클린/파워클린/케어클린)·공백만 다를 때도 같은 항목으로 찾는다.
 //   원가 탭에서 자동 생성 항목을 지우고 짧은 이름으로 다시 만든 경우(예: '스팟 얼룩제거제 유성얼룩제거용') 재고 탭이 '최신 원가 확인 필요'로 뜨던 문제 대응.
@@ -4641,9 +4652,57 @@ document.getElementById('btnAddConfirm').onclick=()=>{
   render(); toast('품목 추가됨 — 행을 클릭해 일정을 입력하세요');
 };
 
+// [v181] 오래 연 탭 경고 — 날짜가 바뀌었거나 사이트에 새 데이터가 올라왔으면 상단 배너 + 저장·재고 업로드 전 확인
+//  옛 데이터 탭에서 수정·백업하면 그 사이 반영된 내용(재고·출시 일정)이 덮어써지던 문제
+const STALE={day:false, newer:false, at:0};
+function staleMsg(){
+  const md=`${NOW.getMonth()+1}/${NOW.getDate()}`;
+  if(STALE.newer) return '사이트에 새 데이터가 올라왔습니다. 이 탭은 이전 데이터라, 여기서 수정·저장하면 최신 내용이 덮어써집니다.';
+  if(STALE.day) return `이 탭은 ${md}에 연 화면입니다. 그 사이 다른 사람이 반영한 내용이 빠져 있을 수 있습니다.`;
+  return '';
+}
+function renderStaleBar(){
+  const msg=staleMsg(); let bar=document.getElementById('staleBar');
+  if(!msg){ if(bar) bar.remove(); return; }
+  if(!bar){
+    bar=document.createElement('div'); bar.id='staleBar';
+    bar.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#c62828;color:#fff;padding:9px 16px;font-size:13px;font-weight:600;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;box-shadow:0 2px 8px rgba(0,0,0,.25)';
+    document.body.appendChild(bar);
+  }
+  bar.innerHTML=`<span>⚠ ${msg} 수정·재고 업로드 전에 새로고침(Ctrl+F5)하세요.${DIRTY?' 저장 안 한 수정이 있으면 먼저 [저장]으로 백업하세요.':''}</span>`+
+    `<button type="button" onclick="staleReload()" style="background:#fff;color:#c62828;border:0;border-radius:6px;padding:5px 12px;font-weight:700;cursor:pointer">새로고침</button>`;
+}
+window.staleReload=async function(){
+  if(DIRTY && !await askConfirm('저장하지 않은 수정이 있습니다. 새로고침하면 사라집니다.\n먼저 [저장]으로 백업한 뒤 새로고침하는 것을 권장합니다.\n그래도 새로고침할까요?',{okText:'새로고침',title:'새로고침 확인'})) return;
+  location.reload();
+};
+async function checkStale(force){
+  if(!force && Date.now()-STALE.at<30000) return;
+  STALE.at=Date.now();
+  STALE.day = realToday()!==fmt(NOW);
+  if(/^https?:/.test(location.protocol)){
+    try{
+      const r=await fetch(location.href.split('#')[0],{method:'HEAD',cache:'no-store'});
+      const lm=Date.parse(r.headers.get('last-modified')||''), mine=Date.parse(document.lastModified||'');
+      if(lm && mine && lm-mine>60000) STALE.newer=true;   // 새 배포가 1분 이상 뒤면 새 데이터
+    }catch(e){}
+  }
+  renderStaleBar();
+}
+async function confirmIfStale(action){
+  STALE.day = realToday()!==fmt(NOW); renderStaleBar();   // 서버 확인은 백그라운드(5분·탭 복귀)에서 — 여기서 기다리면 파일 선택창이 막힐 수 있다
+  const msg=staleMsg(); if(!msg) return true;
+  return await askConfirm(`${msg}\n\n새로고침(Ctrl+F5) 후 ${action}하는 것을 권장합니다.\n그래도 지금 ${action}할까요?`,{okText:`그래도 ${action}`,title:'오래된 화면 경고'});
+}
+setTimeout(()=>checkStale(true),5000);
+setInterval(()=>checkStale(true),5*60000);
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') checkStale(); });
+window.addEventListener('focus',()=>checkStale());
+
 // 저장: JSON 다운로드
-document.getElementById('btnSave').onclick=()=>{
+document.getElementById('btnSave').onclick=async()=>{
   if(anyEditing()){ toast('수정사항을 저장 또는 취소한 뒤 이용해주세요'); return; }
+  if(!await confirmIfStale('저장')) return;   // [v181]
   // 임시 편집 플래그(_pendingDel)는 백업에서 제외
   const clean=JSON.parse(JSON.stringify(DATA));
   (clean.sku||[]).forEach(s=>delete s._pendingDel);
@@ -4651,7 +4710,7 @@ document.getElementById('btnSave').onclick=()=>{
   Object.values(clean.costDetail||{}).forEach(d=>delete d._pendingDel);
   const blob=new Blob([JSON.stringify(clean,null,2)],{type:'application/json'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-  a.download=`터블_관리시스템_${fmt(NOW)}.json`; a.click();
+  a.download=`터블_관리시스템_${realToday()}.json`; a.click();
   markSaved(); toast('파일로 저장(백업)됨 (.json)');
 };
 // 불러오기
@@ -9026,10 +9085,9 @@ window.updateStock=function(idx,val){
   s.stockSource='수동'; s.stockUpdatedAt=fmt(NOW); s.stockBasis='수정모드 현재고 입력';
   if(!DATA.dailyStockHistory) DATA.dailyStockHistory={};
   if(!DATA.dailyStockHistory[s.nm]) DATA.dailyStockHistory[s.nm]=[];
-  const rec={date:fmt(NOW),stock:n,source:'수동',file:'수정모드',status:'수기 정정'};
-  const same=DATA.dailyStockHistory[s.nm].findIndex(h=>h.date===rec.date);
-  if(same>=0) DATA.dailyStockHistory[s.nm][same]=rec; else DATA.dailyStockHistory[s.nm].push(rec);
-  DATA.dailyStockHistory[s.nm]=DATA.dailyStockHistory[s.nm].sort((a,b)=>String(a.date).localeCompare(String(b.date))).slice(-45);
+  const rec={date:realToday(),stock:n,source:'수동',file:'수정모드',status:'수기 정정'};
+  upsertDailyRec(DATA.dailyStockHistory[s.nm],rec);   // [v181] 같은 파일(파일명 날짜)일 때만 덮어쓰기
+  DATA.dailyStockHistory[s.nm]=DATA.dailyStockHistory[s.nm].sort(dailyRecCmp).slice(-DAILY_KEEP);
   markDirty(); renderStock(); if(typeof renderCost==='function') renderCost();
 };
 
@@ -9274,7 +9332,7 @@ document.getElementById('btnStockShare').onclick=()=>document.getElementById('bt
 document.getElementById('btnStockExtShare').onclick=()=>exportExternal();
 document.getElementById('btnStockExcel').onclick=()=>document.getElementById('btnExcel').click();
 document.getElementById('btnStockUpload').onclick=()=>document.getElementById('stockFileInput').click();
-document.getElementById('btnDailyStockUpload').onclick=()=>document.getElementById('dailyStockFileInput').click();
+document.getElementById('btnDailyStockUpload').onclick=async()=>{ if(!await confirmIfStale('재고 업로드')) return; document.getElementById('dailyStockFileInput').click(); };   // [v181] 오래된 탭 확인
 
 // 재고 필터 클릭 (이벤트 위임 — renderStock이 버튼을 재생성해도 유지)
 document.getElementById('stockFilters').addEventListener('click',e=>{
@@ -9618,14 +9676,12 @@ document.getElementById('btnDailyApply').onclick=()=>{
     syncInventory(target);   // s.stock + costDetail.stock 동기화
     // 데일리 이력(상태값 포함, 정상 마감만 추이 계산에 반영). 동일 날짜 덮어쓰기.
     if(!DATA.dailyStockHistory[target.nm]) DATA.dailyStockHistory[target.nm]=[];
-    const rec={date:fmt(NOW),stock:x.newStock,source:'데일리',file:pendingDailyStock.file,status:x.status||'정상 마감 재고'};
-    const same=DATA.dailyStockHistory[target.nm].findIndex(h=>h.date===rec.date);
-    if(same>=0) DATA.dailyStockHistory[target.nm][same]=rec;
-    else DATA.dailyStockHistory[target.nm].push(rec);
+    const rec={date:realToday(),stock:x.newStock,source:'데일리',file:pendingDailyStock.file,status:x.status||'정상 마감 재고'};
+    upsertDailyRec(DATA.dailyStockHistory[target.nm],rec);   // [v181] 날짜가 아니라 파일명 날짜로 같은 기록 판정 (오래 연 탭이 전날 기록을 덮어쓰던 문제)
     DATA.dailyStockHistory[target.nm]=DATA.dailyStockHistory[target.nm]
       .filter(h=>h&&h.date)
-      .sort((a,b)=>String(a.date).localeCompare(String(b.date)))
-      .slice(-45);
+      .sort(dailyRecCmp)
+      .slice(-DAILY_KEEP);
   });
   const cnt=pendingDailyStock.updates.length, miss=pendingDailyStock.missed.length;
   if(!DATA.stockMeta) DATA.stockMeta={};
@@ -9663,7 +9719,7 @@ document.getElementById('btnDailyAddSelected').onclick=async()=>{
     // 데일리 이력 1건 기록(순재고 감소 추이 시작점)
     if(!DATA.dailyStockHistory) DATA.dailyStockHistory={};
     if(!Array.isArray(DATA.dailyStockHistory[nm])) DATA.dailyStockHistory[nm]=[];
-    DATA.dailyStockHistory[nm].push({date:fmt(NOW),stock:m.stockVal,source:'데일리',file:pendingDailyStock.file,status:(m.status||'정상 마감 재고')});
+    DATA.dailyStockHistory[nm].push({date:realToday(),stock:m.stockVal,source:'데일리',file:pendingDailyStock.file,status:(m.status||'정상 마감 재고')});
     added++;
   });
   const pickSet=new Set(picks.map(p=>p.fileNm));
