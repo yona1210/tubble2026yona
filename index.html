@@ -2929,12 +2929,12 @@ html[data-theme=dark]{color-scheme:dark}html[data-theme=dark] select,html[data-t
     <h3>주간보고 <span style="font-size:11px;font-weight:400;color:#888" id="reportRange"></span></h3>
     <div class="repTabs">
       <button class="repTab on" data-rep="summary">요약 보기</button>
-      <button class="repTab" data-rep="form">회사 양식(개발 섹션)</button>
+      <button class="repTab" data-rep="form">회사 양식(미션2 상품개발)</button>
     </div>
     <div id="reportBody" style="max-height:54vh;overflow-y:auto"></div>
     <div id="reportFormWrap" style="display:none">
       <div id="reportFormMeta" class="repFormMeta"></div>
-      <div class="repFormHint">아래 표를 그대로 복사해 주간보고 엑셀의 <b>개발 섹션(C열)</b>에 붙여넣으세요. 셀 경계·줄바꿈이 보존됩니다.<br><b>진행(G)·결과(H)를 직접 쓰려면</b> 출시 일정 탭의 각 제품 <b>메모</b>에 <code>[금주] 한 일</code> / <code>[결과] 수치·판단</code> 형식으로 적으면 그대로 반영됩니다. (예: <code>[금주] 패키지 감리 완료, 발주 품의 / [결과] 7/6 입고 확정, 데일리 정상</code>)</div>
+      <div class="repFormHint"><b>새 양식(미션→블록→꼭지)</b> 기준입니다. 표를 복사해 엑셀 <b>미션2 첫 행의 C열(꼭지)</b>에 붙여넣으세요 — C~L 10칸이 들어가고 A미션·B블록 병합칸은 그대로 둡니다. 행 수가 양식과 다르면 엑셀에서 행을 먼저 넣거나 빼세요. 꼭지명은 출시 일정 편집의 <b>보고 꼭지</b>로 바꿀 수 있습니다.<br><b>진행(G)·결과(H)를 직접 쓰려면</b> 출시 일정 탭의 각 제품 <b>메모</b>에 <code>[금주] 한 일</code> / <code>[결과] 수치·판단</code> 형식으로 적으면 그대로 반영됩니다. (예: <code>[금주] 패키지 감리 완료, 발주 품의 / [결과] 7/6 입고 확정, 데일리 정상</code>)</div>
       <div id="reportFormTable" style="max-height:42vh;overflow:auto"></div>
       <textarea id="reportFormTSV" style="position:absolute;left:-9999px;top:-9999px" readonly=""></textarea>
     </div>
@@ -4317,6 +4317,7 @@ function editForm(s,idx){
         ${['낮음','보통','높음'].map(o=>`<option ${o===s.risk?'selected':''}>${o}</option>`).join('')}</select></div>
       <div class="efield"><label>대기처</label><select data-ei="${idx}" data-ek="waiting">
         ${['제조사','디자인','촬영','행정','내부검토','기타'].map(o=>`<option ${o===s.waiting?'selected':''}>${o}</option>`).join('')}</select></div>
+      <div class="efield"><label>보고 꼭지 <span class="hint">주간보고 꼭지(C) — 예: 새마을금고 입찰 · 비우면 품목명</span></label><input style="width:160px" data-ei="${idx}" data-ek="topic" value="${(s.topic||'').replace(/"/g,'&quot;')}"></div>
       <div class="efield"><label>금주 결과 <span class="hint">주간보고 결과(H) — 예: 선정 대기 중 · 비우면 진행 단계·대기처로 자동</span></label><input style="width:260px" data-ei="${idx}" data-ek="weekResult" value="${(s.weekResult||'').replace(/"/g,'&quot;')}"></div>
       <div class="efield"><label>차주 액션 <span class="hint">주간보고 액션(K) — 어떻게 할지(방법·수단) · 비우면 대기처 기준 자동</span></label><input style="width:260px" data-ei="${idx}" data-ek="weekAction" value="${(s.weekAction||'').replace(/"/g,'&quot;')}"></div>
       <div class="efield"><label>차주 목표 <span class="hint">주간보고 목표(L) — 무엇을 언제까지 · 완성일·차주 완료 예정 단계 뒤에 붙음</span></label><input style="width:260px" data-ei="${idx}" data-ek="weekGoal" value="${(s.weekGoal||'').replace(/"/g,'&quot;')}"></div>
@@ -9851,6 +9852,19 @@ const shortNm=v=>String(v||'').replace(/^터블\s*/,'').replace(/^(트루클린|
 const todayStart=()=>new Date(NOW.getFullYear(),NOW.getMonth(),NOW.getDate());   // 오늘 예정(당일)은 미달이 아니라 이번 주 계획으로 본다
 // [v105] 재발주이면서 발주가 끝나 생산·입고만 남은 건 — 품목 행 대신 발주 현황 행에 모은다 (발주 검토·품의 중이면 품목 행 유지)
 function isReorderInProduction(s){ return /재발주/.test(s.type||'') && s.st9[3]==='done' && s.st9[9]!=='done'; }
+// [v182] 커머스사업실 주간보고 새 양식 — 미션2(담당 이현아)는 블록 4개: 상품개발 / 입고 / 발주 / 재고·물류
+//   상품개발 = 출시 일정 품목·프로젝트 1건 1행(꼭지) + (품목 추가) 행, 입고·발주·재고·물류 = 블록당 1행
+const WF_OWNER='이현아';
+const isStockTask=s=>/재고|ERP|물류/.test(s.nm||'') && !/재발주/.test(s.type||'');
+const wfBlock=s=> isStockTask(s)?'재고·물류' : (/재발주/.test(s.type||'')?'발주':'상품개발');
+// 꼭지명: 출시 일정 편집의 '보고 꼭지'가 있으면 그것, 없으면 품목명에서 '터블'·라인명·'제안건/건'을 뗀 이름
+function wfTopic(s){
+  if(String(s.topic||'').trim()) return String(s.topic).trim();
+  let t=shortNm(s.nm).replace(/\s*(제안\s*건|제안|건)$/,'').trim();
+  if(s.round && s.round!=='1차' && !/재발주/.test(s.type||'')) t+=' '+s.round;
+  return t||s.nm;
+}
+const mdSl=v=>String(v||'').trim().replace(/^(\d{1,2})\.(\d{1,2})$/,'$1/$2');   // 12.11 → 12/11 (양식 표기)
 function buildWeeklyFormRows(){
   const weekAgo=new Date(NOW.getTime()-7*86400000);
   const weekAhead=new Date(NOW.getTime()+7*86400000);
@@ -10022,10 +10036,13 @@ function buildWeeklyFormRows(){
     const Fest = !(prevRow && prevRow.J);  // 추정 여부 (직전 보고 없으면 추정)
     const BR_ALIAS={'키플':'키친플래그'};   // 보고서에는 축약형 대신 정식 명칭
     return {
-      item:'개발', owner:'현아', gubun:(BR_ALIAS[s.br]||s.br||'터블'), naeyong:'제품명',
+      // [v182] 새 양식(미션→블록→꼭지): 블록·꼭지·담당
+      blk:wfBlock(s), topic:wfTopic(s), owner:WF_OWNER, E:'', I:'',
+      item:'개발', gubun:(BR_ALIAS[s.br]||s.br||'터블'), naeyong:'제품명',
       // 가이드: 비어 있는 칸은 '-' (공란과 미작성 구분)
       prev:s.nm, F:F||'-', Fest, G:G||'-', H:H||'-', cur:s.nm, J:J||'-', K:K||'-', L:L||'-',
       // [v88] 스냅샷용 — 다음 주 비교 기준 (양식 열에는 안 나감)
+      _hIn:(tagResult||(s.weekResult||'').trim()), _lIn:(s.weekGoal||'').trim(),   // [v182] 재고·물류 행은 직접 입력만 쓴다
       _key:`${s.nm}|${s.round||''}`, _fin:{word:fin.word, date:fin.date}, _launch:s.launch||'',
       _dues:STEPS.map((_,k)=>((s.d9[k]||[])[1]||'')), _st9:s.st9.slice()
     };
@@ -10104,80 +10121,131 @@ function compareWithPrev(s, prev){
   }
   return {achieved, missed, slips};
 }
-// [v70] 발주 현황·입고/재고 2행 (출시 일정 외 운영 행). 시스템 발주·재고 기반
-function buildOpsRows(){
+// [v182] 새 양식 미션2 운영 블록 3행 — 입고 / 발주 / 재고·물류 (시스템 발주·재고 기반, 품목이 늘면 줄이 늘어난다)
+function buildOpsRows(taskRows){
+  taskRows=taskRows||[];
   const weekAgo=new Date(NOW.getTime()-7*86400000);
+  const weekAhead=new Date(NOW.getTime()+7*86400000);
   const inRange=(d,a,b)=>{const x=PD(d);return x&&x>=a&&x<=b;};
-  // 발주 현황: 묶음발주 SKU + 입고 임박(출시 D-21 이내) 품목 요약
-  const ordItems=DATA.sku.filter(s=>!s.archived && (s.bundleOrder || (dday(PD(s.launch))!=null && dday(PD(s.launch))<=30 && dday(PD(s.launch))>=-14)));
-  const ordNames=ordItems.map(s=>s.nm.replace(/^(트루클린|파워클린|이지클린|케어클린)\s*/,'').replace(/^터블\s*/,''));
-  const ordSnapL=getLastSnapshotGoal('__발주현황__');
-  // 입고 임박 재고 (rop 근접) — 재고/월판매로 소진 임박 판정
-  const lowStock=(DATA.stock||[]).filter(s=>{ const m=s.msale||0; return m>0 && s.stock!=null && s.stock/m < 1.5; })
-    .sort((a,b)=>(a.stock/a.msale)-(b.stock/b.msale)).slice(0,3).map(s=>s.nm);
-  const invSnapL=getLastSnapshotGoal('__입고재고__');
-  // [v93] 발주 진행 건(발주 완료·입고 미완) + 재고 탭 발주 판단(즉시/14일 내/입고 전 품절)
-  const ordLines=DATA.sku.filter(s=>!s.archived && s.st9[3]==='done' && s.st9[9]!=='done')   // [v105] 발주 완료 건만 (검토·품의 중은 품목 행)
-    .map(s=>`${shortNm(s.nm)}${s.round?' '+s.round:''}${(+s.qty>0)?` ${won(s.qty)}${s.qtyu||'EA'}`:''} — 입고 ${isMD((s.d9[9]||[])[1])?(s.d9[9]||[])[1]:(s.launch||'미정')}`);
-  // [v104] 이미 발주가 나가 입고 대기 중인 품목은 '즉시 발주'가 아니다 — 출시일정의 발주 진행 건과 재고 품목을 이름으로 잇는다
-  //   (붙여 쓴 이름 포함, 또는 뒤쪽 단어 4자 이상 포함: '포밍 주방세제' → 주방세제 500ml·1L 리필)
-  const compact=v=>shortNm(v).replace(/\s+/g,'');
-  const ordSkus=DATA.sku.filter(s=>!s.archived && s.st9[3]==='done' && s.st9[9]!=='done');
-  const skuKeys=ordSkus.map(s=>{ const w=shortNm(s.nm).split(/\s+/).filter(Boolean); const keys=[w.join('')];
-    for(let i=1;i<w.length;i++){ const k=w.slice(i).join(''); if(k.length>=4) keys.push(k); }
-    const due=(s.d9[9]||[])[1]; return {keys, arrive: isMD(due)?PD(due):(isMD(s.launch)?PD(s.launch):null)}; });
-  const pendingOrder=nm=>{ const c=compact(nm); return skuKeys.find(x=>x.keys.some(k=>c.indexOf(k)>=0))||null; };
   const capList=(arr,n=6)=>arr.length>n? arr.slice(0,n).join(', ')+` 외 ${arr.length-n}건` : arr.join(', ');
+  const qtyTxt=s=>(+s.qty>0)?` ${won(s.qty)}${s.qtyu||'EA'}`:'';
+  const nmS=s=>shortNm(s.nm).replace(/\s*(제안\s*건|제안|건)$/,'');
+  const nmR=s=>`${nmS(s)}${s.round?' '+s.round:''}`;
+  const arrKey=s=>`${s.nm}|${s.round||''}`;
+  const arrDue=s=>{ const d=(s.d9[9]||[])[1]; return isMD(d)?d:(isMD(s.launch)?s.launch:''); };
+  const mdOf=d=>`${d.getMonth()+1}/${d.getDate()}`;
+  // ── 재고 판단 (재고 탭) — 이미 발주가 나가 입고 대기 중인 품목은 이름으로 이어 '즉시 발주'에서 뺀다
+  const ordSkus=DATA.sku.filter(s=>!s.archived && s.st9[3]==='done' && s.st9[9]!=='done');
+  const compact=v=>shortNm(v).replace(/\s+/g,'');
+  const skuKeys=ordSkus.map(s=>{ const w=nmS(s).split(/\s+/).filter(Boolean); const keys=[w.join('')];
+    for(let i=1;i<w.length;i++){ const k=w.slice(i).join(''); if(k.length>=4) keys.push(k); }
+    const due=arrDue(s); return {keys, arrive: due?PD(due):null}; });
+  const pendingOrder=nm=>{ const c=compact(nm); return skuKeys.find(x=>x.keys.some(k=>c.indexOf(k)>=0))||null; };
   const stockCalc=(DATA.stock||[]).map(s=>({s, c:calcStock(s), po:pendingOrder(s.nm)})).filter(x=>x.c && x.c.status!=='na' && x.c.status!=='unverified');
   const ordNow=stockCalc.filter(x=>!x.po && x.c.status==='now').sort((a,b)=>(a.c.recDD??0)-(b.c.recDD??0)).map(x=>shortNm(x.s.nm));
   const ordSoon=stockCalc.filter(x=>!x.po && x.c.status==='soon').sort((a,b)=>(a.c.recDD??0)-(b.c.recDD??0)).map(x=>shortNm(x.s.nm));
-  const lowLines=stockCalc.filter(x=>x.c.runout && x.c.runoutMonths!=null && x.c.runoutMonths<1.5).sort((a,b)=>a.c.runout-b.c.runout).slice(0,4)
-    .map(x=>`${shortNm(x.s.nm)} 현재고 ${won(invTotal(x.s))}${x.s.stockUnit||'EA'} · 소진 ${fmtMDfull(x.c.runout)}`);
-  // [v104] 발주 진행 품목은 실제 입고 예정일보다 먼저 소진되는지로 판정 (지금 발주한다고 가정한 계산은 맞지 않음)
-  const stockoutRisk=stockCalc.filter(x=>x.po ? !!(x.po.arrive && x.c.runout && x.c.runout<x.po.arrive) : x.c.stockoutBeforeArrive).map(x=>shortNm(x.s.nm));
-  // [v106] 가이드 기준 — D '건수': 전주(E)·금주(I)에 발주 진행 건수 / 계획(F) = 지난주 차주 계획 / 결과(H) = 지난주 목표(입고 예정 건) 검증
-  const prevOps = getPrevSnapRowByKey('__발주현황__');
-  const arrKey = s=>`${s.nm}|${s.round||''}`;
-  const arrDue = s=>{ const d=(s.d9[9]||[])[1]; return isMD(d)?d:(isMD(s.launch)?s.launch:''); };
-  const nextArr = ordSkus.filter(s=>{ const d=PD(arrDue(s)); return d && d>=todayStart() && d<=new Date(NOW.getTime()+7*86400000); })
-    .sort((a,b)=>PD(arrDue(a))-PD(arrDue(b)));
-  const byDate={}; nextArr.forEach(s=>{ (byDate[arrDue(s)]=byDate[arrDue(s)]||[]).push(shortNm(s.nm)); });
-  const ordL = Object.keys(byDate).length ? Object.keys(byDate).map(d=>`${d} ${byDate[d].join('·')} 입고`).join('\n') : '차주 입고 예정 없음';
-  // 지난주 목표였던 입고 건 → 완료/지연
-  const verify=[];
-  if(prevOps && Array.isArray(prevOps.arr) && prevOps.arr.length){
-    const done=[], late=[];
-    prevOps.arr.forEach(a=>{ const s=DATA.sku.find(x=>arrKey(x)===a.key); if(!s) return;
-      if(s.st9[9]==='done') done.push(shortNm(s.nm)); else if(PD(a.due) && PD(a.due)<todayStart()) late.push(`${shortNm(s.nm)}(${a.due}${arrDue(s)&&arrDue(s)!==a.due?'→'+arrDue(s):''})`); });
-    if(done.length) verify.push(`입고 완료 ${done.length}건: ${capList(done,6)}`);
-    if(late.length) verify.push(`⚠ 입고 지연 ${late.length}건: ${capList(late,6)}`);
+  const lowStock=stockCalc.filter(x=>!x.po && x.c.runout && x.c.runoutMonths!=null && x.c.runoutMonths<1).sort((a,b)=>a.c.runout-b.c.runout).map(x=>shortNm(x.s.nm));
+  const lateStock=stockCalc.filter(x=>x.po && x.po.arrive && x.c.runout && x.c.runout<x.po.arrive).map(x=>shortNm(x.s.nm));
+
+  // ── 입고 (입고 완료·예정): 발주 완료·입고 미완 + 이번 주 입고 완료
+  const prevIn = getPrevSnapRowByKey('__입고__') || getPrevSnapRowByKey('__발주현황__');
+  const inSkus = ordSkus.slice().sort((a,b)=>(PD(arrDue(a))||9e15)-(PD(arrDue(b))||9e15));
+  const inDone = DATA.sku.filter(s=>s.st9[9]==='done' && inRange((s.d9[9]||[])[1],weekAgo,NOW));
+  const inG = inSkus.map(s=>`- ${nmR(s)}${qtyTxt(s)} — ${s.st9[9]==='doing'?`입고 진행 중(~${mdSl(arrDue(s))||'미정'})`:`입고 ${mdSl(arrDue(s))||'미정'}`}`)
+    .concat(inDone.map(s=>`- ${nmR(s)}${qtyTxt(s)} — 입고 완료(${mdSl((s.d9[9]||[])[1])})`));
+  const inH=[];
+  if(prevIn && Array.isArray(prevIn.arr) && prevIn.arr.length){
+    const done=[], late=[], moved=[];
+    prevIn.arr.forEach(a=>{ const s=DATA.sku.find(x=>arrKey(x)===a.key); if(!s) return;
+      const now=arrDue(s);
+      if(s.st9[9]==='done') done.push(nmS(s));
+      else if(PD(a.due) && PD(a.due)<todayStart()) late.push(`${nmS(s)}(${mdSl(a.due)}${now&&now!==a.due?'→'+mdSl(now):''})`);
+      else if(now && a.due && now!==a.due){ const d=dayDiff(now,a.due); moved.push(`${nmS(s)} ${mdSl(a.due)}→${mdSl(now)}${d?` (${d>0?'+':''}${d}일)`:''}`); } });
+    if(done.length) inH.push(`입고 완료 ${done.length}건: ${capList(done)}`);
+    if(late.length) inH.push(`⚠ 입고 지연 ${late.length}건: ${capList(late)}`);
+    if(inSkus.length) inH.push(`입고 예정 ${inSkus.length}건${(()=>{ const u={}; inSkus.forEach(s=>{ if(+s.qty>0) u[s.qtyu||'EA']=(u[s.qtyu||'EA']||0)+(+s.qty); }); const t=Object.keys(u).map(k=>won(u[k])+k).join('·'); return t?' / '+t:''; })()} — ${moved.length?'일정 변동: '+moved.join(', '):'일정 변동 없음'}`);
+  } else if(inSkus.length){
+    const u={}; inSkus.forEach(s=>{ if(+s.qty>0) u[s.qtyu||'EA']=(u[s.qtyu||'EA']||0)+(+s.qty); });
+    const t=Object.keys(u).map(k=>won(u[k])+k).join('·');
+    inH.push(`입고 예정 ${inSkus.length}건${t?' / '+t:''}`);
   }
-  const ordRow={
-    item:'개발', owner:'이현아', gubun:'발주', naeyong:'건수',
-    prev: (prevOps && prevOps.I) ? prevOps.I : '-', cur:`발주 ${ordLines.length}건`,
-    F: (prevOps && prevOps.J) ? prevOps.J : '주요 SKU 발주·입고 트래킹',
-    Fest: !(prevOps && prevOps.J),
-    // [v93] 발주 진행 건을 품목·차수·수량·입고예정으로 나열 (팀장 보고에 그대로 옮길 수 있게)
-    G: ordLines.length? [`발주·입고 진행 ${ordLines.length}건`].concat(ordLines.map(x=>'- '+x)).join('\n') : '발주 진행 품목 없음',
-    // 결과 = 지난주 목표 검증 + 팀장 보고 [입고·재고·물류]에 쓰이는 재고 경고 (긴 즉시 발주 목록은 재고 탭에서)
-    H: (()=>{ const out=verify.length? verify.slice() : ['생산 입고 관리'];
-      const low=stockCalc.filter(x=>!x.po && x.c.runout && x.c.runoutMonths!=null && x.c.runoutMonths<1).sort((a,b)=>a.c.runout-b.c.runout).map(x=>shortNm(x.s.nm));
-      if(low.length) out.push(`⚠ ${capList(low,3)} 재고 소진 임박, 재발주 검토 필요`);
-      const late=stockCalc.filter(x=>x.po && x.po.arrive && x.c.runout && x.c.runout<x.po.arrive).map(x=>shortNm(x.s.nm));
-      if(late.length) out.push(`⚠ ${capList(late,3)} 입고 전 소진 예상`);
-      return out.join('\n'); })(),
-    J: nextArr.length? `차주 입고 ${nextArr.length}건 검수·재고 반영` : '발주 진행 건 생산 일정 관리',
-    K: '제조사 생산·입고 일정 데일리 체크 / 쇼트 방지 선입고 운영',
-    L: ordL,
-    _arr: nextArr.map(s=>({key:arrKey(s), due:arrDue(s)}))
-  };
-  return [ordRow];   // [v105] 입고 현황 행은 발주 현황과 겹쳐 뺐다 (사용자 약식 양식)
+  inSkus.filter(s=>s.st9[9]==='doing').forEach(s=>inH.push(`${nmS(s)} 순차 입고 — ${mdSl(arrDue(s))||'미정'} 완납 예정`));
+  const nextArr=inSkus.filter(s=>{ const d=PD(arrDue(s)); return d && d>=todayStart() && d<=weekAhead; });
+  const byDate={}; inSkus.forEach(s=>{ const d=arrDue(s); if(d) (byDate[d]=byDate[d]||[]).push(nmS(s)); });
+  const inRow={ blk:'입고', topic:'입고 완료·예정', owner:WF_OWNER, E:'', I:'',
+    F:(prevIn && prevIn.J) ? prevIn.J : (inSkus.length?`발주 완료 ${inSkus.length}건 입고 일정 관리`:'입고 예정 건 없음'),
+    Fest:!(prevIn && prevIn.J),
+    G: inG.length? inG.join('\n') : '입고 진행 건 없음',
+    H: inH.length? inH.join('\n') : '해당없음',
+    J: nextArr.length? `입고 ${nextArr.length}건 검수 및 재고 반영` : (inSkus.length?'발주 진행 건 생산·입고 일정 관리':'해당없음'),
+    K: inSkus.length? '입고 전주 제조사 생산 현황 확인 / 입고 당일 수량·불량 검수 후 ERP 즉시 반영' : '해당없음',
+    L: Object.keys(byDate).length? Object.keys(byDate).sort((a,b)=>PD(a)-PD(b)).map(d=>`${mdSl(d)} ${byDate[d].join('·')}`).join(', ')+' 입고 완료' : '-',
+    _snapKey:'__입고__', _arr: inSkus.map(s=>({key:arrKey(s), due:arrDue(s)})) };
+
+  // ── 발주 (발주 품의·재발주): 발주 단계 진행 중인 품목 + 재고 탭 즉시·임박 발주
+  const prevOrd = getPrevSnapRowByKey('__발주__');
+  const ordPend = DATA.sku.filter(s=>!s.archived && s.st9[3]!=='done' && s.st9[3]!=='na' &&
+    (s.st9[3]==='doing' || /재발주/.test(s.type||'') || /발주|품의/.test((s.nextAction||'')+' '+(s.memo||''))));
+  const ordH=[];
+  if(prevOrd && Array.isArray(prevOrd.arr) && prevOrd.arr.length){
+    const done=prevOrd.arr.map(a=>DATA.sku.find(x=>arrKey(x)===a.key)).filter(s=>s && s.st9[3]==='done').map(s=>nmS(s));
+    if(done.length) ordH.push(`발주 완료 ${done.length}건: ${capList(done)}`);
+  }
+  ordPend.forEach(s=>{
+    const inD=arrDue(s), la=isMD(s.launch)?s.launch:'';
+    let t=`${nmS(s)} 발주 ${s.st9[3]==='doing'?'품의 진행':'검토'}`;
+    if(isMD((s.d9[9]||[])[1]) && la && !/재발주/.test(s.type||'')){
+      const ok=PD((s.d9[9]||[])[1])<=PD(la);
+      t+=` — ${mdSl((s.d9[9]||[])[1])} 입고 예정으로 ${mdSl(la)} 출시 ${ok?'일정 충족':'⚠ 일정 미충족'}`;
+    } else if(inD) t+=` — 입고 ${mdSl(inD)} 목표`;
+    ordH.push(t);
+  });
+  if(ordNow.length) ordH.push(`⚠ 즉시 발주 필요 ${ordNow.length}건: ${capList(ordNow,3)}`);
+  if(ordSoon.length) ordH.push(`발주 임박 ${ordSoon.length}건: ${capList(ordSoon,3)}`);
+  const reorderNeed=ordNow.concat(ordSoon);
+  const ordRow={ blk:'발주', topic:'발주 품의·재발주', owner:WF_OWNER, E:'', I:'',
+    F:(prevOrd && prevOrd.J) ? prevOrd.J : (ordPend.length?`${capList(ordPend.map(s=>nmS(s)),3)} 발주 품의`:'재고 소진 임박 SKU 재발주 검토'),
+    Fest:!(prevOrd && prevOrd.J),
+    G: ordPend.length||reorderNeed.length
+      ? ordPend.map(s=>`- ${nmR(s)}${qtyTxt(s)} 발주 ${s.st9[3]==='doing'?'품의 진행':'검토'}`)
+          .concat(reorderNeed.length?[`- 재고 탭 발주 판단: 즉시 ${ordNow.length}건 · 14일 내 ${ordSoon.length}건`]:[]).join('\n')
+      : '발주 진행 건 없음',
+    H: ordH.length? ordH.join('\n') : '해당없음',
+    J: reorderNeed.length? '재고 소진 임박 SKU 재발주' : (ordPend.length?'발주 품의 완료 및 생산 발주':'해당없음'),
+    K: reorderNeed.length? `${capList(reorderNeed,3)} 소요량 산정 후 발주 품의` : (ordPend.length?'제조사 견적·MOQ 확정 후 품의 상신':'해당없음'),
+    L: reorderNeed.length? `${mdOf(weekAhead)}까지 재발주 품의 완료 — 쇼트 방지` : (ordPend.length?`${mdOf(weekAhead)}까지 발주 품의 완료`:'-'),
+    _snapKey:'__발주__', _arr: ordPend.map(s=>({key:arrKey(s), due:arrDue(s)})) };
+
+  // ── 재고·물류 (품절 임박·ERP·물류): 출시 일정의 재고·ERP 업무 행 + 재고 경고
+  const prevStk = getPrevSnapRowByKey('__재고__');
+  const warn=[];
+  if(lowStock.length) warn.push(`⚠ ${capList(lowStock,3)} 소진 임박`);
+  if(lateStock.length) warn.push(`⚠ ${capList(lateStock,3)} 입고 전 소진 예상`);
+  const tj=(k,sep)=>taskRows.map(r=>r[k]).filter(v=>v && v!=='-').join(sep||'\n');
+  const stkRow={ blk:'재고·물류', topic:'품절 임박·ERP·물류', owner:WF_OWNER, E:'', I:'',
+    F: tj('F') || ((prevStk && prevStk.J) ? prevStk.J : '재고 현황 점검'),
+    Fest: taskRows.length? taskRows.some(r=>r.Fest) : !(prevStk && prevStk.J),
+    G: tj('G') || `일일 재고 업로드${(DATA.stockMeta&&DATA.stockMeta.dailyFile)?` (${DATA.stockMeta.dailyFile.replace(/\.xlsx?$/i,'')})`:''} · 소진 임박 품목 점검`,
+    H: taskRows.map(r=>r._hIn).filter(Boolean).concat(warn).join('\n') || (taskRows.length?'진행 중':'소진 임박 품목 없음'),
+    J: tj('J') || (warn.length?'품절 임박 품목 발주 연계':'재고 현황 점검 유지'),
+    K: tj('K') || (warn.length?'품절 임박 품목은 발주 건과 연계 / 재고 탭 소진 예상일 주 1회 점검':'재고 탭 소진 예상일 주 1회 점검'),
+    L: taskRows.map(r=>r._lIn).filter(Boolean).join(' / ') || '-',
+    _snapKey:'__재고__', _arr:[] };
+  return [inRow, ordRow, stkRow];
 }
-// [v70] 이번주 보고를 스냅샷으로 저장 — [v88] 목표뿐 아니라 완성일·공정 예정일·상태까지 (다음 주 비교 기준)
+// [v182] 상품개발 블록의 (품목 추가) 행 — 출시 일정에 있지만 아직 착수 전인 품목
+function buildNewItemRow(shownKeys){
+  const pend=DATA.sku.filter(s=>!s.archived && wfBlock(s)==='상품개발' && !shownKeys.has(`${s.nm}|${s.round||''}`) && work(s).state!=='done');
+  if(!pend.length) return {blk:'상품개발', topic:'(품목 추가)', owner:WF_OWNER, E:'', I:'', F:'신규 품목 검토 건 없음', G:'해당없음', H:'해당없음', J:'해당없음', K:'해당없음', L:'-', Fest:false};
+  return {blk:'상품개발', topic:'(품목 추가)', owner:WF_OWNER, E:'', I:'', F:'신규 품목 검토', Fest:true,
+    G: pend.map(s=>`- ${wfTopic(s)}${(s.nextAction||'').trim()?` — ${s.nextAction.trim()}`:''}`).join('\n'),
+    H:`검토 대기 ${pend.length}건`, J:'추진 여부 검토', K:'내부 보고·의사결정 요청', L:'-'};
+}
+// 이번주 보고를 스냅샷으로 저장 — [v88] 완성일·공정 예정일·상태까지 / [v182] 입고·발주·재고 블록 행도 보관
 function snapshotRows(){
-  const rows=buildWeeklyFormRows().map(r=>({key:r._key, nm:r.prev, L:r.L, J:r.J, K:r.K, fin:r._fin, launch:r._launch, dues:r._dues, st9:r._st9}));
-  // [v106] 발주 현황 행도 보관 — 다음 주 전주 건수(E)·계획(F)·입고 목표 검증(H)에 씀
-  const o=buildOpsRows()[0]; if(o) rows.push({key:'__발주현황__', nm:'__발주현황__', I:o.cur, J:o.J, L:o.L, arr:o._arr||[]});
+  const all=buildWeeklyFormRows();
+  const rows=all.map(r=>({key:r._key, nm:r.prev, L:r.L, J:r.J, K:r.K, fin:r._fin, launch:r._launch, dues:r._dues, st9:r._st9}));
+  buildOpsRows(all.filter(r=>r.blk==='재고·물류')).forEach(o=>rows.push({key:o._snapKey, nm:o._snapKey, J:o.J, L:o.L, arr:o._arr||[]}));
   return rows;
 }
 function putWeeklySnapshot(rows){
@@ -10210,33 +10278,41 @@ function autoSaveWeeklySnapshot(){
 function tsvCell(v){ v=String(v==null?'':v).replace(/\t/g,' ').replace(/\r\n/g,'\n'); return /[\n"]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
 // [v104] 엑셀용 HTML 표 — 윈도우 클립보드가 텍스트 줄바꿈을 CRLF로 바꿔 셀 안에 ♪(CR)가 찍히던 문제.
 // 엑셀은 HTML을 우선 쓰고, same-cell <br>은 셀 안 줄바꿈으로 들어간다. 서식은 지정하지 않아 양식 서식을 덮지 않게
+// [v182] 새 양식 붙여넣기 범위 = C꼭지 D담당 E전주 F계획 G진행 H결과 I금주 J계획 K액션 L목표 (A미션·B블록은 병합셀이라 제외)
+const wfCells=r=>[r.topic,r.owner,r.E||'',r.F,r.G,r.H,r.I||'',r.J,r.K,r.L];
 function weeklyFormClipHTML(rows){
   const esc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\r?\n/g,'<br style="mso-data-placement:same-cell">');
-  return '<table>'+rows.map(r=>'<tr>'+[r.gubun,r.naeyong,r.prev,r.F,r.G,r.H,r.cur,r.J,r.K,r.L].map(c=>`<td>${esc(c)}</td>`).join('')+'</tr>').join('')+'</table>';
+  return '<table>'+rows.map(r=>'<tr>'+wfCells(r).map(c=>`<td>${esc(c)}</td>`).join('')+'</tr>').join('')+'</table>';
 }
 let WF_CLIP_HTML='';
 function weeklyFormTSV(rows){
   WF_CLIP_HTML=weeklyFormClipHTML(rows);
-  // [v70] C~L 10열만 (A항목·B담당 제외 — 양식 병합셀 보존). C구분 D내용 E전주 F G H I금주 J K L
-  return rows.map(r=>[r.gubun,r.naeyong,r.prev,r.F,r.G,r.H,r.cur,r.J,r.K,r.L].map(tsvCell).join('\t')).join('\n');
+  return rows.map(r=>wfCells(r).map(tsvCell).join('\t')).join('\n');
 }
-// 제품 행 + 발주/입고 운영 행 결합
-function buildAllWeeklyRows(){ return buildWeeklyFormRows().concat(buildOpsRows()); }
+// [v182] 미션2 행 순서: 상품개발(꼭지들) → (품목 추가) → 입고 → 발주 → 재고·물류
+function buildAllWeeklyRows(){
+  const all=buildWeeklyFormRows();
+  const dev=all.filter(r=>r.blk==='상품개발');
+  const shown=new Set(all.map(r=>r._key));
+  return dev.concat([buildNewItemRow(shown)], buildOpsRows(all.filter(r=>r.blk==='재고·물류')));
+}
 function weeklyFormTableHTML(rows){
-  // [v70] C~L 10열
-  const head=['구분','내용','전주','계획','진행','결과','금주','계획','액션','목표'];
-  const sub =['C','D','E','F(금주)','G(금주)','H(금주)','I','J(차주)','K(차주)','L(차주)'];
+  // 화면에는 B블록을 참고로 함께 보여준다 (복사는 C~L)
+  const head=['블록','꼭지','담당','전주','계획','진행','결과','금주','계획','액션','목표'];
+  const sub =['B (참고)','C','D','E','F(금주)','G(금주)','H(금주)','I','J(차주)','K(차주)','L(차주)'];
   let h='<table class="wfTbl"><thead><tr>'+head.map((x,i)=>`<th>${x}<span>${sub[i]}</span></th>`).join('')+'</tr></thead><tbody>';
-  h+=rows.map(r=>'<tr>'+[r.gubun,r.naeyong,r.prev,r.F,r.G,r.H,r.cur,r.J,r.K,r.L]
-    .map((c,i)=>{
-      // F(인덱스3)는 스냅샷 연결이면 파랑, 추정이면 주황
+  let lastBlk='';
+  h+=rows.map(r=>{
+    const blkCell=`<td style="background:#f1f3f8;color:#5b6475;font-weight:700;white-space:nowrap">${r.blk===lastBlk?'':r.blk}</td>`; lastBlk=r.blk;
+    return '<tr>'+blkCell+wfCells(r).map((c,i)=>{
       let cls='';
-      if(i===3) cls = r.Fest? 'wfEst':'wfLink';
-      else if(i===4||i===5) cls='wfEst'; // G·H는 추정
+      if(i===3) cls = r.Fest? 'wfEst':'wfLink';   // F: 직전 보고 연결이면 파랑, 추정이면 주황
+      else if(i===4||i===5) cls='wfEst';
       const txt=String(c==null?'':c);
-      if(txt.indexOf('⚠')>=0) cls+=' wfRisk';   // [v93] 리스크 셀 강조
+      if(txt.indexOf('⚠')>=0) cls+=' wfRisk';
       return `<td class="${cls}">${txt.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\n/g,'<br>')}</td>`;
-    }).join('')+'</tr>').join('');
+    }).join('')+'</tr>';
+  }).join('');
   h+='</tbody></table>';
   return h;
 }
@@ -10273,7 +10349,7 @@ document.getElementById('btnReport').onclick=()=>{
   const hintEl=document.getElementById('reportFormMeta');
   const prevSnap=getPrevSnapshot();
   if(hintEl) hintEl.innerHTML=`<b>${wk.label}</b> · 범위 ${wk.range} · 작성일 ${fmt(NOW)} `+
-    `<span style="color:#9aa1b2">· 개발 ${formRows.length-1}건 + 발주 현황 1건</span><br>`+
+    `<span style="color:#9aa1b2">· 상품개발 ${formRows.filter(r=>r.blk==='상품개발').length}행(품목 추가 포함) + 입고·발주·재고·물류 3행</span><br>`+
     (prevSnap? `<span style="color:#2563c9">직전 보고(${prevSnap.weekLabel}, ${prevSnap.savedAt})와 자동 비교 — 계획(F)은 그때의 차주 계획, 결과(H)는 그때의 목표 완료/지연, 목표(L)는 완성일 유지/변동</span>`
              : `<span style="color:#c0392b">직전 보고 없음 — 이번 보고가 자동 저장되어 다음 주부터 완성일 변동·달성/미달이 비교됩니다 (파일 저장 필요)</span>`)+
     (autoSaved? `<span style="color:#9aa1b2"> · 이번 주 보고 자동 저장됨</span>` : '');
@@ -10315,7 +10391,7 @@ document.getElementById('btnReportFormCopy').onclick=()=>{
     ta.style.position='absolute'; ta.style.left='-9999px'; ta.style.top='-9999px'; ta.style.opacity='1';
   }catch(e){ ok=false; }
   document.removeEventListener('copy', onCopy, true);
-  if(ok){ toast('양식 표 복사됨 — 엑셀 개발 섹션(C열)에 붙여넣기'); return; }
+  if(ok){ toast('양식 표 복사됨 — 엑셀 미션2 첫 행의 C열(꼭지)에 붙여넣기'); return; }
   // 그래도 실패 → clipboard API 재시도
   if(navigator.clipboard){
     navigator.clipboard.writeText(txt).then(
