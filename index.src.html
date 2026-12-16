@@ -10226,12 +10226,26 @@ function buildOpsRows(taskRows){
   const prevOrd = getPrevSnapRowByKey('__발주__');
   const ordPend = DATA.sku.filter(s=>!s.archived && s.st9[3]!=='done' && s.st9[3]!=='na' &&
     (s.st9[3]==='doing' || /재발주/.test(s.type||'') || /발주|품의/.test((s.nextAction||'')+' '+(s.memo||''))));
+  // [v185] 입고일이 아직 '미정'인 재발주 건은 제조사별 '견적·입고 일정 회신 대기'로 묶어 쓴다(정해지지 않은 날짜를 목표로 쓰지 않기) — 12월 3주차 사용자 확인
+  const quoting=ordPend.filter(s=>/재발주/.test(s.type||'') && s.st9[3]==='plan' && !arrDue(s));
+  const keyOf=v=>compact(v).replace(/_/g,'');
+  const stockOf=s=>{ const w=nmS(s).replace(/_/g,' ').split(/\s+/).filter(Boolean);   // 이름 전체로 먼저 찾고, 없을 때만 뒤쪽 단어로
+    for(let i=0;i<w.length;i++){ const k=w.slice(i).join(''); if(k.length<4) break; const m=stockCalc.filter(x=>keyOf(x.s.nm).indexOf(k)>=0); if(m.length) return m; } return []; };
+  const quoteStk=quoting.map(s=>{ const m=stockOf(s), r=m.map(x=>x.c.runout).filter(Boolean).sort((a,b)=>a-b)[0]||null; return {s, m, runout:r}; });
+  const quotedNm=new Set([].concat(...quoteStk.map(q=>q.m.map(x=>shortNm(x.s.nm)))));
+  const notQuoted=nm=>!quotedNm.has(nm);
+  const urgent=quoteStk.filter(q=>q.runout && (q.runout-NOW)/86400000<21).sort((a,b)=>a.runout-b.runout);
+  const ordNowX=ordNow.filter(notQuoted), ordSoonX=ordSoon.filter(notQuoted);
   const ordH=[];
   if(prevOrd && Array.isArray(prevOrd.arr) && prevOrd.arr.length){
     const done=prevOrd.arr.map(a=>DATA.sku.find(x=>arrKey(x)===a.key)).filter(s=>s && s.st9[3]==='done').map(s=>nmS(s));
     if(done.length) ordH.push(`발주 완료 ${done.length}건: ${capList(done)}`);
   }
-  ordPend.forEach(s=>{
+  if(quoting.length){
+    ordH.push('견적서·입고 일정 회신 대기 중 (입고일 미정)');
+    if(urgent.length) ordH.push(`재고 소진 예상이 빨라 우선 확인 필요: ${urgent.map(q=>`${nmS(q.s)} ${mdOf(q.runout)}`).join(', ')}`,'※ 최근 12주 평균 출고 기준, 특판 일정에 따라 변동 가능');
+  }
+  ordPend.filter(s=>quoting.indexOf(s)<0).forEach(s=>{
     const inD=arrDue(s), la=isMD(s.launch)?s.launch:'';
     let t=`${nmS(s)} 발주 ${s.st9[3]==='doing'?'품의 진행':'검토'}`;
     if(isMD((s.d9[9]||[])[1]) && la && !/재발주/.test(s.type||'')){
@@ -10240,20 +10254,22 @@ function buildOpsRows(taskRows){
     } else if(inD) t+=` — 입고 ${mdSl(inD)} 목표`;
     ordH.push(t);
   });
-  if(ordNow.length) ordH.push(`⚠ 즉시 발주 필요 ${ordNow.length}건: ${capList(ordNow,3)}`);
-  if(ordSoon.length) ordH.push(`발주 임박 ${ordSoon.length}건: ${capList(ordSoon,3)}`);
-  const reorderNeed=ordNow.concat(ordSoon);
+  if(ordNowX.length) ordH.push(`⚠ 즉시 발주 필요 ${ordNowX.length}건: ${capList(ordNowX,3)}`);
+  if(ordSoonX.length) ordH.push(`발주 임박 ${ordSoonX.length}건: ${capList(ordSoonX,3)}`);
+  const reorderNeed=ordNowX.concat(ordSoonX);
+  const byMfr={}; quoting.forEach(s=>{ const m=String(s.mfr||'').trim().replace(/^-$/,'')||'제조사 미정'; (byMfr[m]=byMfr[m]||[]).push(nmR(s)+qtyTxt(s)); });
+  const quoteG=quoting.length?[`재발주 ${quoting.length}건 견적서 및 입고 일정 요청`].concat(Object.keys(byMfr).map(m=>`- ${m}: ${byMfr[m].join(', ')}`)):[];
   const ordRow={ blk:'발주', topic:'발주 품의·재발주', owner:WF_OWNER, E:'', I:'',
     F:(prevOrd && prevOrd.J) ? prevOrd.J : (ordPend.length?`${capList(ordPend.map(s=>nmS(s)),3)} 발주 품의`:'재고 소진 임박 SKU 재발주 검토'),
     Fest:!(prevOrd && prevOrd.J),
     G: ordPend.length||reorderNeed.length
-      ? ordPend.map(s=>`- ${nmR(s)}${qtyTxt(s)} 발주 ${s.st9[3]==='doing'?'품의 진행':'검토'}`)
-          .concat(reorderNeed.length?[`- 재고 탭 발주 판단: 즉시 ${ordNow.length}건 · 14일 내 ${ordSoon.length}건`]:[]).join('\n')
+      ? quoteG.concat(ordPend.filter(s=>quoting.indexOf(s)<0).map(s=>`- ${nmR(s)}${qtyTxt(s)} 발주 ${s.st9[3]==='doing'?'품의 진행':'검토'}`))
+          .concat(reorderNeed.length?[`- 재고 탭 발주 판단: 즉시 ${ordNowX.length}건 · 14일 내 ${ordSoonX.length}건`]:[]).join('\n')
       : '발주 진행 건 없음',
     H: ordH.length? ordH.join('\n') : '해당없음',
-    J: reorderNeed.length? '재고 소진 임박 SKU 재발주' : (ordPend.length?'발주 품의 완료 및 생산 발주':'해당없음'),
-    K: reorderNeed.length? `${capList(reorderNeed,3)} 소요량 산정 후 발주 품의` : (ordPend.length?'제조사 견적·MOQ 확정 후 품의 상신':'해당없음'),
-    L: reorderNeed.length? `${mdOf(weekAhead)}까지 재발주 품의 완료 — 쇼트 방지` : (ordPend.length?`${mdOf(weekAhead)}까지 발주 품의 완료`:'-'),
+    J: quoting.length? '견적 확정 및 발주 품의' : reorderNeed.length? '재고 소진 임박 SKU 재발주' : (ordPend.length?'발주 품의 완료 및 생산 발주':'해당없음'),
+    K: quoting.length? ['제조사별 견적서·입고 일정 회신 취합', urgent.length?`소진 임박 ${urgent.length}건 우선 회신 요청, 선입고 가능 여부 확인`:'', '회신 완료 건부터 지급 품의 작성'].filter(Boolean).join('\n') : reorderNeed.length? `${capList(reorderNeed,3)} 소요량 산정 후 발주 품의` : (ordPend.length?'제조사 견적·MOQ 확정 후 품의 상신':'해당없음'),
+    L: quoting.length? `${quoting.length}건 입고 일정 확정 및 품의 완료` : reorderNeed.length? `${mdOf(weekAhead)}까지 재발주 품의 완료 — 쇼트 방지` : (ordPend.length?`${mdOf(weekAhead)}까지 발주 품의 완료`:'-'),
     _snapKey:'__발주__', _arr: ordPend.map(s=>({key:arrKey(s), due:arrDue(s)})) };
 
   // ── 재고·물류 (품절 임박·ERP·물류): 출시 일정의 재고·ERP 업무 행 + 재고 경고
