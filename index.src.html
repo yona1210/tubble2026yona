@@ -4321,6 +4321,7 @@ function editForm(s,idx){
       <div class="efield"><label>대기처</label><select data-ei="${idx}" data-ek="waiting">
         ${['제조사','디자인','촬영','행정','내부검토','기타'].map(o=>`<option ${o===s.waiting?'selected':''}>${o}</option>`).join('')}</select></div>
       <div class="efield"><label>보고 꼭지 <span class="hint">주간보고 꼭지(C) — 예: 새마을금고 입찰 · 비우면 품목명</span></label><input style="width:160px" data-ei="${idx}" data-ek="topic" value="${(s.topic||'').replace(/"/g,'&quot;')}"></div>
+      <div class="efield"><label>금주 계획 <span class="hint">주간보고 계획(F) — 이번 주에 하기로 했던 일 · 비우면 지난주 차주 계획으로 자동 (이번 주 보고에만 적용)</span></label><input style="width:260px" data-ei="${idx}" data-ek="weekPlan" value="${weekPlanOf(s).replace(/"/g,'&quot;')}"></div>
       <div class="efield"><label>금주 결과 <span class="hint">주간보고 결과(H) — 예: 선정 대기 중 · 비우면 진행 단계·대기처로 자동</span></label><input style="width:260px" data-ei="${idx}" data-ek="weekResult" value="${(s.weekResult||'').replace(/"/g,'&quot;')}"></div>
       <div class="efield"><label>차주 액션 <span class="hint">주간보고 액션(K) — 어떻게 할지(방법·수단) · 비우면 대기처 기준 자동</span></label><input style="width:260px" data-ei="${idx}" data-ek="weekAction" value="${(s.weekAction||'').replace(/"/g,'&quot;')}"></div>
       <div class="efield"><label>차주 목표 <span class="hint">주간보고 목표(L) — 무엇을 언제까지 · 완성일·차주 완료 예정 단계 뒤에 붙음</span></label><input style="width:260px" data-ei="${idx}" data-ek="weekGoal" value="${(s.weekGoal||'').replace(/"/g,'&quot;')}"></div>
@@ -4591,6 +4592,7 @@ window.applyEdit=function(idx){
     else if(k==='qty'){ s.qty=+v||0; }
     else if(k==='gan'){ s.gan=(v==='true'); }
     else if(k==='launch'){ s.launch=v; if(v&&v!=='-'&&!/^\d{1,2}[.\/]\d{1,2}$/.test(v)&&!/미정|예상|말|초|월/.test(v))badDate=true; }
+    else if(k==='weekPlan'){ if(v.trim()){ s.weekPlan=v.trim(); s.weekPlanWk=reportWeekLabel(NOW).label; } else { delete s.weekPlan; delete s.weekPlanWk; } }   // [v187] 금주 계획은 적은 주차에만 쓴다
     else { s[k]=v; }
   });
   // [v38] 묶음발주 SKU별 수량 반영 + 대표행 동기화
@@ -9871,6 +9873,8 @@ function buildReport(){
 // [v68] 회사 주간보고 양식 — 개발 섹션 행 생성 (틀 B 6칸)
 // 출시 일정 SKU → 양식 행: C구분 D내용 E전주 / F계획 G진행 H결과 / I금주 / J계획 K액션 L목표
 // [v69] 보고 주차 계산 — 양식 기준 "목~수". 기준일이 속한 목~수 주간을 그 달의 N주차로 표기
+// [v187] 금주 계획(F) 직접 입력 — 적어 둔 주차와 같은 주에만 유효(다음 주에는 다시 지난 보고의 차주 계획을 이어받음)
+function weekPlanOf(s){ return (s.weekPlan && s.weekPlanWk===reportWeekLabel(NOW).label) ? String(s.weekPlan).trim() : ''; }
 function reportWeekLabel(base){
   base = base || NOW;
   // 이번 주의 목요일 찾기 (목=4). 목~수 주간이므로 목요일이 주 시작.
@@ -10060,7 +10064,7 @@ function buildWeeklyFormRows(){
       // [v183] 사용자 수정본(12월 2주차) 기준 — 날짜는 01/08 표기, 지난 예정일은 '유지'가 아니라 '경과', 출시일 '-'(프로젝트 건)은 완성일 문구 생략
       let finBit='';
       const finDone = fin.k>=0 && s.st9[fin.k]==='done';
-      if(fin.ok){
+      if(finDone){ /* [v187] 이미 끝난 완성일은 목표(L)에 쓰지 않는다 */ } else if(fin.ok){
         const was = (prevRow && prevRow.fin && isMD(prevRow.fin.date)) ? prevRow.fin.date : '';
         const d = was ? dayDiff(fin.date, was) : null;
         const past = !finDone && PD(fin.date) && PD(fin.date) < todayStart();
@@ -10075,7 +10079,8 @@ function buildWeeklyFormRows(){
       const goalBit = (goalIn && goalIn!=='-' && norm(goalIn)!==norm(J)) ? goalIn : '';   // 차주 계획과 같은 말이면 반복 안 함
       L = (finBit?[finBit]:[]).concat(miles, goalBit?[goalBit]:[]).join(' / ') || '-';
     }
-    const Fest = !(prevRow && prevRow.J && prevRow.J!=='-');  // 추정 여부 (직전 보고 없으면 추정)
+    const planIn=weekPlanOf(s); if(planIn) F=planIn;
+    const Fest = !planIn && !(prevRow && prevRow.J && prevRow.J!=='-');  // 추정 여부 (직전 보고 없으면 추정)
     const BR_ALIAS={'키플':'키친플래그'};   // 보고서에는 축약형 대신 정식 명칭
     return {
       // [v182] 새 양식(미션→블록→꼭지): 블록·꼭지·담당
