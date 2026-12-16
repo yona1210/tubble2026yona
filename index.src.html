@@ -2937,7 +2937,7 @@ html[data-theme=dark]{color-scheme:dark}html[data-theme=dark] select,html[data-t
     <div id="reportBody" style="max-height:54vh;overflow-y:auto"></div>
     <div id="reportFormWrap" style="display:none">
       <div id="reportFormMeta" class="repFormMeta"></div>
-      <div class="repFormHint"><b>새 양식(미션→블록→꼭지)</b> 기준입니다. 표를 복사해 엑셀 <b>미션2 첫 행의 C열(꼭지)</b>에 붙여넣으세요 — C~L 10칸이 들어가고 A미션·B블록 병합칸은 그대로 둡니다. 행 수가 양식과 다르면 엑셀에서 행을 먼저 넣거나 빼세요. 꼭지명은 출시 일정 편집의 <b>보고 꼭지</b>로 바꿀 수 있습니다.<br><b>진행(G)·결과(H)를 직접 쓰려면</b> 출시 일정 탭의 각 제품 <b>메모</b>에 <code>[금주] 한 일</code> / <code>[결과] 수치·판단</code> 형식으로 적으면 그대로 반영됩니다. (예: <code>[금주] 패키지 감리 완료, 발주 품의 / [결과] 7/6 입고 확정, 데일리 정상</code>)</div>
+      <div class="repFormHint"><b>새 양식(미션→블록→꼭지)</b> 기준입니다. 표를 복사해 엑셀 <b>미션2 첫 행의 B열(블록)</b>에 붙여넣으세요 — B~L 11칸이 들어가고 블록 병합도 함께 들어갑니다(A미션 칸은 그대로). 행 수가 양식과 다르면 엑셀에서 행을 먼저 넣거나 빼세요. 꼭지명은 출시 일정 편집의 <b>보고 꼭지</b>로 바꿀 수 있습니다.<br><b>진행(G)·결과(H)를 직접 쓰려면</b> 출시 일정 탭의 각 제품 <b>메모</b>에 <code>[금주] 한 일</code> / <code>[결과] 수치·판단</code> 형식으로 적으면 그대로 반영됩니다. (예: <code>[금주] 패키지 감리 완료, 발주 품의 / [결과] 7/6 입고 확정, 데일리 정상</code>)</div>
       <div id="reportFormTable" style="max-height:42vh;overflow:auto"></div>
       <textarea id="reportFormTSV" style="position:absolute;left:-9999px;top:-9999px" readonly=""></textarea>
     </div>
@@ -10334,16 +10334,17 @@ function autoSaveWeeklySnapshot(){
 function tsvCell(v){ v=String(v==null?'':v).replace(/\t/g,' ').replace(/\r\n/g,'\n'); return /[\n"]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
 // [v104] 엑셀용 HTML 표 — 윈도우 클립보드가 텍스트 줄바꿈을 CRLF로 바꿔 셀 안에 ♪(CR)가 찍히던 문제.
 // 엑셀은 HTML을 우선 쓰고, same-cell <br>은 셀 안 줄바꿈으로 들어간다. 서식은 지정하지 않아 양식 서식을 덮지 않게
-// [v182] 새 양식 붙여넣기 범위 = C꼭지 D담당 E전주 F계획 G진행 H결과 I금주 J계획 K액션 L목표 (A미션·B블록은 병합셀이라 제외)
+// [v186] 붙여넣기 범위 = B블록 C꼭지 D담당 E전주 F계획 G진행 H결과 I금주 J계획 K액션 L목표 (A미션만 제외). 블록은 양식처럼 같은 블록끼리 세로 병합(rowspan)
+const wfBlkSpan=(rows,i)=>{ if(i>0&&rows[i-1].blk===rows[i].blk) return 0; let n=1; while(i+n<rows.length&&rows[i+n].blk===rows[i].blk) n++; return n; };   // 0 = 위 칸에 병합됨
 const wfCells=r=>[r.topic,r.owner,r.E||'',r.F,r.G,r.H,r.I||'',r.J,r.K,r.L];
 function weeklyFormClipHTML(rows){
   const esc=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\r?\n/g,'<br style="mso-data-placement:same-cell">');
-  return '<table>'+rows.map(r=>'<tr>'+wfCells(r).map(c=>`<td>${esc(c)}</td>`).join('')+'</tr>').join('')+'</table>';
+  return '<table>'+rows.map((r,i)=>{ const n=wfBlkSpan(rows,i); return '<tr>'+(n?`<td${n>1?` rowspan="${n}"`:''}>${esc(r.blk)}</td>`:'')+wfCells(r).map(c=>`<td>${esc(c)}</td>`).join('')+'</tr>'; }).join('')+'</table>';
 }
 let WF_CLIP_HTML='';
 function weeklyFormTSV(rows){
   WF_CLIP_HTML=weeklyFormClipHTML(rows);
-  return rows.map(r=>wfCells(r).map(tsvCell).join('\t')).join('\n');
+  return rows.map((r,i)=>[wfBlkSpan(rows,i)?r.blk:''].concat(wfCells(r)).map(tsvCell).join('\t')).join('\n');
 }
 // [v182] 미션2 행 순서: 상품개발(꼭지들) → (품목 추가) → 입고 → 발주 → 재고·물류
 function buildAllWeeklyRows(){
@@ -10354,13 +10355,12 @@ function buildAllWeeklyRows(){
   return dev.concat(nr.F==='신규 품목 검토 건 없음'?[]:[nr], buildOpsRows(all.filter(r=>r.blk==='재고·물류')));
 }
 function weeklyFormTableHTML(rows){
-  // 화면에는 B블록을 참고로 함께 보여준다 (복사는 C~L)
+  // 화면 표 = 복사 범위(B~L) 그대로
   const head=['블록','꼭지','담당','전주','계획','진행','결과','금주','계획','액션','목표'];
-  const sub =['B (참고)','C','D','E','F(금주)','G(금주)','H(금주)','I','J(차주)','K(차주)','L(차주)'];
+  const sub =['B','C','D','E','F(금주)','G(금주)','H(금주)','I','J(차주)','K(차주)','L(차주)'];
   let h='<table class="wfTbl"><thead><tr>'+head.map((x,i)=>`<th>${x}<span>${sub[i]}</span></th>`).join('')+'</tr></thead><tbody>';
-  let lastBlk='';
-  h+=rows.map(r=>{
-    const blkCell=`<td style="background:#f1f3f8;color:#5b6475;font-weight:700;white-space:nowrap">${r.blk===lastBlk?'':r.blk}</td>`; lastBlk=r.blk;
+  h+=rows.map((r,ri)=>{
+    const n=wfBlkSpan(rows,ri), blkCell=n?`<td${n>1?` rowspan="${n}"`:''} style="background:#f1f3f8;color:#5b6475;font-weight:700;white-space:nowrap;vertical-align:middle">${r.blk}</td>`:'';
     return '<tr>'+blkCell+wfCells(r).map((c,i)=>{
       let cls='';
       if(i===3) cls = r.Fest? 'wfEst':'wfLink';   // F: 직전 보고 연결이면 파랑, 추정이면 주황
@@ -10448,11 +10448,11 @@ document.getElementById('btnReportFormCopy').onclick=()=>{
     ta.style.position='absolute'; ta.style.left='-9999px'; ta.style.top='-9999px'; ta.style.opacity='1';
   }catch(e){ ok=false; }
   document.removeEventListener('copy', onCopy, true);
-  if(ok){ toast('양식 표 복사됨 — 엑셀 미션2 첫 행의 C열(꼭지)에 붙여넣기'); return; }
+  if(ok){ toast('양식 표 복사됨 — 엑셀 미션2 첫 행의 B열(블록)에 붙여넣기'); return; }
   // 그래도 실패 → clipboard API 재시도
   if(navigator.clipboard){
     navigator.clipboard.writeText(txt).then(
-      ()=>toast('양식 표 복사됨 — 엑셀 C열에 붙여넣기'),
+      ()=>toast('양식 표 복사됨 — 엑셀 미션2 B열(블록)에 붙여넣기'),
       ()=>selectFormTableForCopy()
     );
   }else{
@@ -10467,7 +10467,7 @@ function selectFormTableForCopy(){
   range.selectNodeContents(tbl);
   const sel=window.getSelection();
   sel.removeAllRanges(); sel.addRange(range);
-  toast('표가 선택됨 — Ctrl+C(⌘+C)로 복사 후 엑셀 C열에 붙여넣기');
+  toast('표가 선택됨 — Ctrl+C(⌘+C)로 복사 후 엑셀 미션2 B열(블록)에 붙여넣기');
 }
 document.getElementById('btnReportClose').onclick=()=>document.getElementById('reportModal').classList.remove('open');
 document.getElementById('btnReportCopy').onclick=()=>{
