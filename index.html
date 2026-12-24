@@ -10249,6 +10249,8 @@ function buildOpsRows(taskRows){
 
   // ── 발주 (발주 품의·재발주): 발주 단계 진행 중인 품목 + 재고 탭 즉시·임박 발주
   const prevOrd = getPrevSnapRowByKey('__발주__');
+  // [v190] 이번 차수에 품의를 마쳐 발주가 나간 건(다음 할 일 '지급 품의 작성') — 발주 행 실행 칸 첫머리에 건수와 함께 쓴다 (12월 4주차 사용자 요청)
+  const paidSkus = ordSkus.filter(s=>s.st9[3]!=='done' && /지급\s*품의/.test(s.nextAction||'')).sort((a,b)=>(PD(arrDue(a))||9e15)-(PD(arrDue(b))||9e15));
   const ordPend = DATA.sku.filter(s=>!s.archived && !isOrdered(s) && s.st9[3]!=='done' && s.st9[3]!=='na' &&
     (s.st9[3]==='doing' || /재발주/.test(s.type||'') || /발주|품의/.test((s.nextAction||'')+' '+(s.memo||''))));
   // [v185] 입고일이 아직 '미정'인 재발주 건은 제조사별 '견적·입고 일정 회신 대기'로 묶어 쓴다(정해지지 않은 날짜를 목표로 쓰지 않기) — 12월 3주차 사용자 확인
@@ -10290,8 +10292,8 @@ function buildOpsRows(taskRows){
   const ordRow={ blk:'발주', topic:'발주 품의·재발주', owner:WF_OWNER, E:'', I:'',
     F:(prevOrd && prevOrd.J) ? prevOrd.J : quoting.length ? `재발주 ${quoting.length}건 발주 품의` : (ordPend.length?`${capList(ordPend.map(s=>nmS(s)),3)} 발주 품의`:'재고 소진 임박 SKU 재발주 검토'),
     Fest:!(prevOrd && prevOrd.J),
-    G: ordPend.length||reorderNeed.length
-      ? quoteG.concat(ordPend.filter(s=>quoting.indexOf(s)<0).map(s=>`- ${nmR(s)}${qtyTxt(s)} 발주 ${s.st9[3]==='doing'?'품의 진행':'검토'}`))
+    G: ordPend.length||reorderNeed.length||paidSkus.length
+      ? (paidSkus.length?[`품의 완료·발주 완료 ${paidSkus.length}건`].concat(paidSkus.map(s=>`- ${nmR(s)}${qtyTxt(s)}`)):[]).concat(quoteG,ordPend.filter(s=>quoting.indexOf(s)<0).map(s=>`- ${nmR(s)}${qtyTxt(s)} 발주 ${s.st9[3]==='doing'?'품의 진행':'검토'}`))
           .concat((reorderNeed.length&&!quoting.length)?[`- 재고 탭 발주 판단: 즉시 ${ordNowX.length}건 · 14일 내 ${ordSoonX.length}건`]:[]).join('\n')
       : '발주 진행 건 없음',
     H: ordH.length? ordH.join('\n') : '해당없음',
