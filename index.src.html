@@ -10216,9 +10216,11 @@ function buildOpsRows(taskRows){
   // ── 입고 (입고 완료·예정): 발주 완료·입고 미완 + 이번 주 입고 완료
   const prevIn = getPrevSnapRowByKey('__입고__') || getPrevSnapRowByKey('__발주현황__');
   const inSkus = ordSkus.slice().sort((a,b)=>(PD(arrDue(a))||9e15)-(PD(arrDue(b))||9e15));
+  // [v190] 이번 차수에 품의를 마쳐 발주가 나간 건(다음 할 일 '지급 품의 작성') — 발주·입고 현황에 [금주 품의]로 표시 (12월 4주차 사용자 요청: 발주 완료와 입고 행 통합)
+  const paidSkus = inSkus.filter(s=>s.st9[3]!=='done' && /지급\s*품의/.test(s.nextAction||''));
   const inDone = DATA.sku.filter(s=>s.st9[9]==='done' && inRange((s.d9[9]||[])[1],weekAgo,NOW));
   const inG = inSkus.map(s=>{ const f=firstArr(s), d=arrDue(s);
-      return `- ${nmR(s)}${qtyTxt(s)} — ${s.st9[9]==='doing'?`입고 진행 중(~${mdSl(d)||'미정'})`: (f&&d&&f!==d)?`${mdSl(f)} 선입고, ${mdSl(d)} 전량 입고`:`입고 ${mdSl(d)||'미정'}`}`; })
+      return `- ${nmR(s)}${qtyTxt(s)} — ${s.st9[9]==='doing'?`입고 진행 중(~${mdSl(d)||'미정'})`: (f&&d&&f!==d)?`${mdSl(f)} 선입고, ${mdSl(d)} 전량 입고`:`입고 ${mdSl(d)||'미정'}`}${paidSkus.indexOf(s)>=0?' [금주 품의]':''}`; })
     .concat(inDone.map(s=>`- ${nmR(s)}${qtyTxt(s)} — 입고 완료(${mdSl((s.d9[9]||[])[1])})`));
   const inH=[];
   if(prevIn && Array.isArray(prevIn.arr) && prevIn.arr.length){
@@ -10237,10 +10239,10 @@ function buildOpsRows(taskRows){
   const nextDay=s=>[firstArr(s),arrDue(s)].find(d=>d&&inWeek(d))||'';   // 선입고일이 이번 주면 그날도 입고로 본다
   const nextArr=inSkus.filter(s=>nextDay(s));
   const byDate={}; nextArr.forEach(s=>{ const d=nextDay(s); (byDate[d]=byDate[d]||[]).push(nmS(s)); });
-  const inRow={ blk:'입고', topic:'입고 완료·예정', owner:WF_OWNER, E:'', I:'',
+  const inRow={ blk:'입고', topic:'발주·입고 현황', owner:WF_OWNER, E:'', I:'',
     F:(prevIn && prevIn.J) ? prevIn.J : (inSkus.length?`발주 완료 ${inSkus.length}건 입고 일정 관리`:'입고 예정 건 없음'),
     Fest:!(prevIn && prevIn.J),
-    G: inG.length? inG.join('\n') : '입고 진행 건 없음',
+    G: inG.length? (inSkus.length?[`발주 완료 ${inSkus.length}건${paidSkus.length?` (금주 품의 완료 ${paidSkus.length}건)`:''}`]:[]).concat(inG).join('\n') : '입고 진행 건 없음',
     H: inH.length? inH.join('\n') : '해당없음',
     J: nextArr.length? `입고 ${nextArr.length}건 검수 및 재고 반영` : (inSkus.length?'발주 진행 건 생산·입고 일정 관리':'해당없음'),
     K: inSkus.length? '입고 전주 제조사 생산 현황 확인 / 입고 당일 수량·불량 검수 후 ERP 즉시 반영' : '해당없음',
@@ -10249,8 +10251,6 @@ function buildOpsRows(taskRows){
 
   // ── 발주 (발주 품의·재발주): 발주 단계 진행 중인 품목 + 재고 탭 즉시·임박 발주
   const prevOrd = getPrevSnapRowByKey('__발주__');
-  // [v190] 이번 차수에 품의를 마쳐 발주가 나간 건(다음 할 일 '지급 품의 작성') — 발주 행 실행 칸 첫머리에 건수와 함께 쓴다 (12월 4주차 사용자 요청)
-  const paidSkus = ordSkus.filter(s=>s.st9[3]!=='done' && /지급\s*품의/.test(s.nextAction||'')).sort((a,b)=>(PD(arrDue(a))||9e15)-(PD(arrDue(b))||9e15));
   const ordPend = DATA.sku.filter(s=>!s.archived && !isOrdered(s) && s.st9[3]!=='done' && s.st9[3]!=='na' &&
     (s.st9[3]==='doing' || /재발주/.test(s.type||'') || /발주|품의/.test((s.nextAction||'')+' '+(s.memo||''))));
   // [v185] 입고일이 아직 '미정'인 재발주 건은 제조사별 '견적·입고 일정 회신 대기'로 묶어 쓴다(정해지지 않은 날짜를 목표로 쓰지 않기) — 12월 3주차 사용자 확인
@@ -10292,8 +10292,8 @@ function buildOpsRows(taskRows){
   const ordRow={ blk:'발주', topic:'발주 품의·재발주', owner:WF_OWNER, E:'', I:'',
     F:(prevOrd && prevOrd.J) ? prevOrd.J : quoting.length ? `재발주 ${quoting.length}건 발주 품의` : (ordPend.length?`${capList(ordPend.map(s=>nmS(s)),3)} 발주 품의`:'재고 소진 임박 SKU 재발주 검토'),
     Fest:!(prevOrd && prevOrd.J),
-    G: ordPend.length||reorderNeed.length||paidSkus.length
-      ? (paidSkus.length?[`품의 완료·발주 완료 ${paidSkus.length}건`].concat(paidSkus.map(s=>`- ${nmR(s)}${qtyTxt(s)}`)):[]).concat(quoteG,ordPend.filter(s=>quoting.indexOf(s)<0).map(s=>`- ${nmR(s)}${qtyTxt(s)} 발주 ${s.st9[3]==='doing'?'품의 진행':'검토'}`))
+    G: ordPend.length||reorderNeed.length
+      ? quoteG.concat(ordPend.filter(s=>quoting.indexOf(s)<0).map(s=>`- ${nmR(s)}${qtyTxt(s)} 발주 ${s.st9[3]==='doing'?'품의 진행':'검토'}`))
           .concat((reorderNeed.length&&!quoting.length)?[`- 재고 탭 발주 판단: 즉시 ${ordNowX.length}건 · 14일 내 ${ordSoonX.length}건`]:[]).join('\n')
       : '발주 진행 건 없음',
     H: ordH.length? ordH.join('\n') : '해당없음',
