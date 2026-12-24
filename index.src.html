@@ -10217,10 +10217,10 @@ function buildOpsRows(taskRows){
   const prevIn = getPrevSnapRowByKey('__입고__') || getPrevSnapRowByKey('__발주현황__');
   const inSkus = ordSkus.slice().sort((a,b)=>(PD(arrDue(a))||9e15)-(PD(arrDue(b))||9e15));
   // [v190] 이번 차수에 품의를 마쳐 발주가 나간 건(다음 할 일 '지급 품의 작성') — 발주·입고 현황에 [금주 품의]로 표시 (12월 4주차 사용자 요청: 발주 완료와 입고 행 통합)
-  const paidSkus = inSkus.filter(s=>s.st9[3]!=='done' && /지급\s*품의/.test(s.nextAction||''));
+  const paidSkus = inSkus.filter(s=>/지급\s*품의/.test(s.nextAction||''));   // 발주 칸 체크와 무관하게 다음 할 일 기준
   const inDone = DATA.sku.filter(s=>s.st9[9]==='done' && inRange((s.d9[9]||[])[1],weekAgo,NOW));
   const inG = inSkus.map(s=>{ const f=firstArr(s), d=arrDue(s);
-      return `- ${nmR(s)}${qtyTxt(s)} — ${s.st9[9]==='doing'?`입고 진행 중(~${mdSl(d)||'미정'})`: (f&&d&&f!==d)?`${mdSl(f)} 선입고, ${mdSl(d)} 전량 입고`:`입고 ${mdSl(d)||'미정'}`}${paidSkus.indexOf(s)>=0?' [금주 품의]':''}`; })
+      return `- ${nmR(s)}${qtyTxt(s)} — ${s.st9[9]==='doing'?`${f&&d&&f!==d?mdSl(f)+' 선입고, ':''}입고 진행 중(~${mdSl(d)||'미정'})`: (f&&d&&f!==d)?`${mdSl(f)} 선입고, ${mdSl(d)} 전량 입고`:`입고 ${mdSl(d)||'미정'}`}${paidSkus.indexOf(s)>=0?' [금주 품의]':''}`; })
     .concat(inDone.map(s=>`- ${nmR(s)}${qtyTxt(s)} — 입고 완료(${mdSl((s.d9[9]||[])[1])})`));
   const inH=[];
   if(prevIn && Array.isArray(prevIn.arr) && prevIn.arr.length){
@@ -10267,7 +10267,7 @@ function buildOpsRows(taskRows){
   const ordH=[];
   if(prevOrd && Array.isArray(prevOrd.arr) && prevOrd.arr.length){
     const done=prevOrd.arr.map(a=>DATA.sku.find(x=>arrKey(x)===a.key)).filter(s=>s && s.st9[3]==='done').map(s=>nmS(s));
-    if(done.length) ordH.push(`발주 완료 ${done.length}건: ${capList(done)}`);
+    void done;   // [v190] 발주가 끝난 건은 발주·입고 현황 행에 나오므로 여기서 반복하지 않는다 (12월 4주차 사용자 요청)
   }
   if(quoting.length){
     const undated=quoting.filter(s=>!arrDue(s));
