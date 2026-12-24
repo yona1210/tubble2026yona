@@ -10193,12 +10193,18 @@ function buildOpsRows(taskRows){
   const arrDue=s=>{ const d=(s.d9[9]||[])[1]; return isMD(d)?d:(isMD(s.launch)?s.launch:''); };
   const mdOf=d=>`${d.getMonth()+1}/${d.getDate()}`;
   // ── 재고 판단 (재고 탭) — 이미 발주가 나가 입고 대기 중인 품목은 이름으로 이어 '즉시 발주'에서 뺀다
-  const ordSkus=DATA.sku.filter(s=>!s.archived && s.st9[3]==='done' && s.st9[9]!=='done');
+  // [v190] 다음 할 일이 '지급 품의 작성'이면 발주는 이미 나간 것 — 발주 완료와 같이 입고 대기로 본다 (12월 4주차 사용자 확인)
+  const isOrdered=s=>s.st9[3]==='done' || /지급\s*품의/.test(s.nextAction||'');
+  //  · 메모에 선입고·순차 입고 날짜(MM.DD)가 더 앞서 있으면 그날을 첫 입고로 본다 (예: "12.30 870SET 선입고 후 2월 1주차 전량")
+  const firstArr=s=>{ const due=arrDue(s); const ds=([...String(s.memo||'').matchAll(/(\d{1,2}\.\d{2})(?=[^/]{0,20}?(?:선입고|순차))/g)].map(m=>m[1])).filter(d=>isMD(d) && PD(d)); return ds.concat(due?[due]:[]).sort((a,b)=>PD(a)-PD(b))[0]||due; };
+  const ordSkus=DATA.sku.filter(s=>!s.archived && isOrdered(s) && s.st9[9]!=='done');
   const compact=v=>shortNm(v).replace(/\s+/g,'');
   const skuKeys=ordSkus.map(s=>{ const w=nmS(s).split(/\s+/).filter(Boolean); const keys=[w.join('')];
     for(let i=1;i<w.length;i++){ const k=w.slice(i).join(''); if(k.length>=4) keys.push(k); }
-    const due=arrDue(s); return {keys, arrive: due?PD(due):null}; });
-  const pendingOrder=nm=>{ const c=compact(nm); return skuKeys.find(x=>x.keys.some(k=>c.indexOf(k)>=0))||null; };
+    const due=firstArr(s); return {keys, arrive: due?PD(due):null}; });
+  //  · 7종세트 발주에는 단품 분리분(그라스 10개입·아쿠아블루 6개입·퍼퓸 미모사 5개입)이 함께 들어간다 — 입고일은 메모의 '단품 … MM.DD'
+  ordSkus.filter(s=>/7종\s*세트/.test(s.nm)).forEach(s=>{ const m=String(s.memo||'').match(/단품[^/]*?(\d{1,2}\.\d{2})/); skuKeys.push({keys:[], re:/캡슐세제-.*\d+개입\)/, arrive: m&&isMD(m[1])?PD(m[1]):null}); });
+  const pendingOrder=nm=>{ const c=compact(nm); return skuKeys.find(x=>x.keys.some(k=>c.indexOf(k)>=0) || (x.re && x.re.test(c)))||null; };
   const stockCalc=(DATA.stock||[]).map(s=>({s, c:calcStock(s), po:pendingOrder(s.nm)})).filter(x=>x.c && x.c.status!=='na' && x.c.status!=='unverified');
   const ordNow=stockCalc.filter(x=>!x.po && x.c.status==='now').sort((a,b)=>(a.c.recDD??0)-(b.c.recDD??0)).map(x=>shortNm(x.s.nm));
   const ordSoon=stockCalc.filter(x=>!x.po && x.c.status==='soon').sort((a,b)=>(a.c.recDD??0)-(b.c.recDD??0)).map(x=>shortNm(x.s.nm));
@@ -10211,7 +10217,8 @@ function buildOpsRows(taskRows){
   const prevIn = getPrevSnapRowByKey('__입고__') || getPrevSnapRowByKey('__발주현황__');
   const inSkus = ordSkus.slice().sort((a,b)=>(PD(arrDue(a))||9e15)-(PD(arrDue(b))||9e15));
   const inDone = DATA.sku.filter(s=>s.st9[9]==='done' && inRange((s.d9[9]||[])[1],weekAgo,NOW));
-  const inG = inSkus.map(s=>`- ${nmR(s)}${qtyTxt(s)} — ${s.st9[9]==='doing'?`입고 진행 중(~${mdSl(arrDue(s))||'미정'})`:`입고 ${mdSl(arrDue(s))||'미정'}`}`)
+  const inG = inSkus.map(s=>{ const f=firstArr(s), d=arrDue(s);
+      return `- ${nmR(s)}${qtyTxt(s)} — ${s.st9[9]==='doing'?`입고 진행 중(~${mdSl(d)||'미정'})`: (f&&d&&f!==d)?`${mdSl(f)} 선입고, ${mdSl(d)} 전량 입고`:`입고 ${mdSl(d)||'미정'}`}`; })
     .concat(inDone.map(s=>`- ${nmR(s)}${qtyTxt(s)} — 입고 완료(${mdSl((s.d9[9]||[])[1])})`));
   const inH=[];
   if(prevIn && Array.isArray(prevIn.arr) && prevIn.arr.length){
@@ -10226,8 +10233,10 @@ function buildOpsRows(taskRows){
     if(inSkus.length) inH.push(`입고 예정 ${inSkus.length}건${(()=>{ const u={}; inSkus.forEach(s=>{ if(+s.qty>0) u[s.qtyu||'EA']=(u[s.qtyu||'EA']||0)+(+s.qty); }); const t=Object.keys(u).map(k=>won(u[k])+k).join('·'); return t?' / '+t:''; })()} — ${moved.length?'일정 변동: '+moved.join(', '):'일정 변동 없음'}`);
   }   // [v183] 비교할 직전 보고가 없으면 건수·수량 줄은 안 쓴다 (12월 2주차 사용자 수정본에서 삭제)
   inSkus.filter(s=>s.st9[9]==='doing').forEach(s=>inH.push(`${nmS(s)} 순차 입고 — ${mdSl(arrDue(s))||'미정'} 완납 예정`));
-  const nextArr=inSkus.filter(s=>{ const d=PD(arrDue(s)); return d && d>=todayStart() && d<=weekAhead; });
-  const byDate={}; nextArr.forEach(s=>{ const d=arrDue(s); if(d) (byDate[d]=byDate[d]||[]).push(nmS(s)); });
+  const inWeek=d=>{ const x=PD(d); return x && x>=todayStart() && x<=weekAhead; };
+  const nextDay=s=>[firstArr(s),arrDue(s)].find(d=>d&&inWeek(d))||'';   // 선입고일이 이번 주면 그날도 입고로 본다
+  const nextArr=inSkus.filter(s=>nextDay(s));
+  const byDate={}; nextArr.forEach(s=>{ const d=nextDay(s); (byDate[d]=byDate[d]||[]).push(nmS(s)); });
   const inRow={ blk:'입고', topic:'입고 완료·예정', owner:WF_OWNER, E:'', I:'',
     F:(prevIn && prevIn.J) ? prevIn.J : (inSkus.length?`발주 완료 ${inSkus.length}건 입고 일정 관리`:'입고 예정 건 없음'),
     Fest:!(prevIn && prevIn.J),
@@ -10240,7 +10249,7 @@ function buildOpsRows(taskRows){
 
   // ── 발주 (발주 품의·재발주): 발주 단계 진행 중인 품목 + 재고 탭 즉시·임박 발주
   const prevOrd = getPrevSnapRowByKey('__발주__');
-  const ordPend = DATA.sku.filter(s=>!s.archived && s.st9[3]!=='done' && s.st9[3]!=='na' &&
+  const ordPend = DATA.sku.filter(s=>!s.archived && !isOrdered(s) && s.st9[3]!=='done' && s.st9[3]!=='na' &&
     (s.st9[3]==='doing' || /재발주/.test(s.type||'') || /발주|품의/.test((s.nextAction||'')+' '+(s.memo||''))));
   // [v185] 입고일이 아직 '미정'인 재발주 건은 제조사별 '견적·입고 일정 회신 대기'로 묶어 쓴다(정해지지 않은 날짜를 목표로 쓰지 않기) — 12월 3주차 사용자 확인
   const quoting=ordPend.filter(s=>/재발주/.test(s.type||'') && s.st9[3]==='plan' && (!arrDue(s) || /협의/.test(s.weekResult||'')));   // [v189] 예정일이 있어도 '협의 중'이면 회신 대기 묶음에 두고 날짜를 따로 적는다
@@ -10259,7 +10268,8 @@ function buildOpsRows(taskRows){
     if(done.length) ordH.push(`발주 완료 ${done.length}건: ${capList(done)}`);
   }
   if(quoting.length){
-    ordH.push(quoteDated.length<quoting.length?'견적서·입고 일정 회신 대기 중 (입고일 미정)':'견적서 회신 대기 중');
+    const undated=quoting.filter(s=>!arrDue(s));
+    ordH.push(undated.length?`견적서·입고 일정 회신 대기 중 (입고일 미정): ${capList(undated.map(s=>nmS(s)),3)}`:'견적서 회신 대기 중');
     quoteDated.forEach(s=>ordH.push(`${nmS(s)} ${mdSl(arrDue(s))} 입고 예정 — ${String(s.weekResult).trim()}`));
     if(urgent.length) ordH.push(`소진 임박 ${urgent.length}건: ${urgent.map(q=>`${nmS(q.s)} ${mdOf(q.runout)}`).join(', ')}`,'※ 최근 12주 평균 출고 기준');
   }
