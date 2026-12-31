@@ -9492,7 +9492,8 @@ function buildDailyPreview(file,arr){
   const ciStatus=findCol([/재고상태/i,/업데이트유형/i,/반영구분/i,/^상태$/i,/^구분$/i]);  // 허용 컬럼만(비고/메모/특이사항 제외)
   // [v74] 창고 컬럼 판정 — '아는 창고 이름' 화이트리스트가 아니라 '비창고 컬럼 제외' 방식.
   //  → 신규 창고(예: SK네트웍스(티티컴))가 추가돼도 자동 인식. 다산 WMS 재고(중복분)·합계·비고 등만 제외.
-  const NON_WH=/품목|품명|상품|제품|sku|현재고|실재고|가용재고|재고수량|총재고|합계|비고|메모|특이|상태|구분|업데이트|반영|일자|날짜|wms/i;
+  // [v192] 차이(erp-다산)·사유 컬럼 제외 — 261230 파일에서 '사유' 문구 속 숫자(예: "320개 / 1200개")가 재고로 합산돼 탈취제 3,204,959로 잡힌 건
+  const NON_WH=/품목|품명|상품|제품|sku|현재고|실재고|가용재고|재고수량|총재고|합계|비고|메모|특이|상태|구분|업데이트|반영|일자|날짜|wms|차이|사유|원인|확인/i;
   const isWh=h=>{ const t=String(h||'').trim(); return !!t && !NON_WH.test(t); };
   const whCols=head.map((h,idx)=>({h:h.trim(),idx})).filter(x=>isWh(x.h));
   if(ciNm<0 || (ciSum<0 && ciStock<0 && !whCols.length)){toast('품목명과 현재고/창고별 재고 컬럼이 필요합니다'); return null;}
