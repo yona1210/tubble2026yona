@@ -13151,43 +13151,60 @@ function salesTimeHtml(sd, mode){
       if(c==null && p==null) return '';
       return `<tr><td>${+mo}월</td><td class="r">${p!=null?salesEok(p):'-'}</td><td class="r">${c!=null?'<b>'+salesEok(c)+'</b>':'-'}</td><td class="r">${(c!=null&&p!=null)?salesYoYCell(c,p):(c!=null?'<span style="color:#aaa">신규</span>':'-')}</td></tr>`; }).filter(Boolean).join('');
   }
-  return `<div class="salesSec"><h4>${title} <span class="secSub">막대=작년·올해 / 선=증감%</span></h4>
-    ${chartBox('salesTimeChart',300)}
+  return `<div class="salesSec"><h4>${title} <span class="secSub">위=매출(억) / 아래=전년 대비 증감(%)</span></h4>
+    ${chartBox('salesTimeChart',240)}
+    <div style="font-size:11px;color:#8a90a2;margin:6px 0 0 4px">전년 대비 증감 — 0선 위=올해가 큼(진한 파랑) · 아래=작년이 큼(연한 색)</div>
+    ${chartBox('salesTimeYoY',130)}
     <div class="salesTblWrap" style="margin-top:12px"><table class="salesTbl"><thead><tr>${heads}</tr></thead><tbody>${rows||`<tr><td colspan="4" style="text-align:center;color:#aaa">데이터 없음</td></tr>`}</tbody></table></div></div>`;
 }
 function drawSalesTimeChart(sd, mode){
   if(!window.Chart){ const b=document.getElementById('salesBody'); if(b) b.insertAdjacentHTML('afterbegin','<div class="salesEmpty" style="color:#c0392b">Chart.js 미로드 — 새로고침 필요</div>'); return; }
+  // [v193] 이중축 제거 — 매출(억)과 증감(%)을 한 차트 두 축에 겹치지 않고, 같은 x축의 위·아래 두 차트로 분리
   const MO=['01','02','03','04','05','06','07','08','09','10','11','12'];
   const yObj=salesByYear(sd), yrs=Object.keys(yObj).sort();
   const cur=yrs[yrs.length-1]||'', prev=yrs[yrs.length-2]||'';
   const yoyOf=(c,p)=> (p&&p!==0 && c!=null)? (c-p)/p*100 : null;
-  const COMMON={ plugins:{ legend:{position:'bottom', labels:{font:{size:isNarrow()?9.5:10.5}}},
-      tooltip:{callbacks:{label:c=>c.dataset.type==='line'?(c.parsed.y!=null?` 증감 ${c.parsed.y>=0?'+':''}${c.parsed.y.toFixed(1)}%`:''):(c.parsed.y!=null?` ${c.dataset.label} ${c.parsed.y.toFixed(2)}억`:'')}}},
-    scales:{ x:{grid:{display:false}}, y:{position:'left',grid:{color:CC.grid},ticks:{callback:v=>v+'억'}}, y1:{position:'right',grid:{display:false},ticks:{callback:v=>v+'%'}} } };
+  const Y_W=52;  // 두 차트의 y축 폭을 맞춰 x 위치 정렬
+  const fitY=s=>{ s.width=Y_W; };
+  const NEG='#c2cdf2';  // 감소=작년 막대색 (빨강·파랑 상승/하락 색과 겹치지 않게 위 차트의 연도색을 그대로 씀)
+  const legendOpt={position:'bottom', labels:{font:{size:isNarrow()?9.5:10.5}}};
+  const drawYoY=(labels,yoy,cmpTxt)=>{
+    makeChart('salesTimeYoY',{ type:'bar', data:{ labels, datasets:[{ label:'증감(%)', data:yoy,
+        backgroundColor:yoy.map(v=>v==null?'transparent':(v>=0?CC.blue:NEG)), borderRadius:3, maxBarThickness:28 }] },
+      options:{ plugins:{ legend:{display:false},
+          tooltip:{callbacks:{label:c=>c.parsed.y!=null?` ${cmpTxt} ${c.parsed.y>=0?'+':''}${c.parsed.y.toFixed(1)}%`:' 비교 불가'}}},
+        scales:{ x:{grid:{display:false}},
+          y:{afterFit:fitY, grid:{color:c=>c.tick.value===0?CC.tick:CC.grid, lineWidth:c=>c.tick.value===0?1.5:1}, ticks:{maxTicksLimit:4, callback:v=>(v>0?'+':'')+v+'%'}} } } });
+  };
+  const barOpt={ plugins:{ legend:legendOpt,
+      tooltip:{callbacks:{label:c=>c.parsed.y!=null?` ${c.dataset.label} ${c.parsed.y.toFixed(2)}억`:''}}},
+    scales:{ x:{grid:{display:false}}, y:{afterFit:fitY, grid:{color:CC.grid}, ticks:{callback:v=>v+'억'}} } };
   if(mode==='year'){
     const data=yrs.map(yr=>yObj[yr]/1e8);
     const yoy=yrs.map((yr,i)=> i>0? yoyOf(yObj[yr],yObj[yrs[i-1]]) : null);
-    makeChart('salesTimeChart',{ data:{ labels:yrs, datasets:[
-      {type:'bar', label:'매출', data, backgroundColor:CC.blue, borderRadius:5, yAxisID:'y', order:2},
-      {type:'line', label:'전년比(%)', data:yoy, borderColor:CC.gold, backgroundColor:CC.gold, tension:.3, pointRadius:3, borderWidth:2, yAxisID:'y1', order:1, spanGaps:true} ]}, options:COMMON });
+    makeChart('salesTimeChart',{ type:'bar', data:{ labels:yrs, datasets:[
+      {label:'매출', data, backgroundColor:CC.blue, borderRadius:5, maxBarThickness:48} ]},
+      options:Object.assign({}, barOpt, {plugins:Object.assign({}, barOpt.plugins, {legend:{display:false}})}) });
+    drawYoY(yrs, yoy, '전년比');
   } else if(mode==='quarter'){
     const q=salesByQuarter(sd), Q=['Q1','Q2','Q3','Q4'];
     const pv=Q.map(qn=>prev?((q[prev]&&q[prev][qn])||0)/1e8:null);
     const cv=Q.map(qn=>((q[cur]&&q[cur][qn])||0)/1e8);
     const yoy=Q.map(qn=>yoyOf((q[cur]&&q[cur][qn])||0, prev?((q[prev]&&q[prev][qn])||0):null));
-    makeChart('salesTimeChart',{ data:{ labels:Q, datasets:[
-      {type:'bar', label:prev||'작년', data:pv, backgroundColor:'#c2cdf2', borderRadius:3, yAxisID:'y', order:3},
-      {type:'bar', label:cur+' 올해', data:cv, backgroundColor:CC.blue, borderRadius:3, yAxisID:'y', order:2},
-      {type:'line', label:'증감(%)', data:yoy, borderColor:CC.gold, backgroundColor:CC.gold, tension:.3, pointRadius:3, borderWidth:2, yAxisID:'y1', order:1, spanGaps:true} ]}, options:COMMON });
+    makeChart('salesTimeChart',{ type:'bar', data:{ labels:Q, datasets:[
+      {label:prev||'작년', data:pv, backgroundColor:'#c2cdf2', borderRadius:3},
+      {label:cur+' 올해', data:cv, backgroundColor:CC.blue, borderRadius:3} ]}, options:barOpt });
+    drawYoY(Q, yoy, '전년 동분기 대비');
   } else {
     const ym=salesByYearMonth(sd);
     const pv=MO.map(mo=>prev&&ym[prev]&&ym[prev][mo]!=null?ym[prev][mo]/1e8:null);
     const cv=MO.map(mo=>ym[cur]&&ym[cur][mo]!=null?ym[cur][mo]/1e8:null);
     const yoy=MO.map(mo=>yoyOf(ym[cur]&&ym[cur][mo]!=null?ym[cur][mo]:null, prev&&ym[prev]&&ym[prev][mo]!=null?ym[prev][mo]:null));
-    makeChart('salesTimeChart',{ data:{ labels:MO.map(m=>(+m)+'월'), datasets:[
-      {type:'bar', label:prev||'작년', data:pv, backgroundColor:'#c2cdf2', borderRadius:2, yAxisID:'y', order:3},
-      {type:'bar', label:cur+' 올해', data:cv, backgroundColor:CC.blue, borderRadius:2, yAxisID:'y', order:2},
-      {type:'line', label:'증감(%)', data:yoy, borderColor:CC.gold, backgroundColor:CC.gold, tension:.3, pointRadius:2, borderWidth:2, yAxisID:'y1', order:1, spanGaps:true} ]}, options:COMMON });
+    const labels=MO.map(m=>(+m)+'월');
+    makeChart('salesTimeChart',{ type:'bar', data:{ labels, datasets:[
+      {label:prev||'작년', data:pv, backgroundColor:'#c2cdf2', borderRadius:2},
+      {label:cur+' 올해', data:cv, backgroundColor:CC.blue, borderRadius:2} ]}, options:barOpt });
+    drawYoY(labels, yoy, '전년 동월 대비');
   }
 }
 
