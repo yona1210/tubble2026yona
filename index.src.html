@@ -10235,6 +10235,8 @@ function buildOpsRows(taskRows){
     if(inSkus.length) inH.push(`입고 예정 ${inSkus.length}건${(()=>{ const u={}; inSkus.forEach(s=>{ if(+s.qty>0) u[s.qtyu||'EA']=(u[s.qtyu||'EA']||0)+(+s.qty); }); const t=Object.keys(u).map(k=>won(u[k])+k).join('·'); return t?' / '+t:''; })()} — ${moved.length?'일정 변동: '+moved.join(', '):'일정 변동 없음'}`);
   }   // [v183] 비교할 직전 보고가 없으면 건수·수량 줄은 안 쓴다 (12월 2주차 사용자 수정본에서 삭제)
   inSkus.filter(s=>s.st9[9]==='doing').forEach(s=>inH.push(`${nmS(s)} 순차 입고 — ${mdSl(arrDue(s))||'미정'} 완납 예정`));
+  // [v191] 입고 대기 건 메모의 이슈(파손·불량·보완·지연 등)는 결과에 ⚠로 올린다 — 12월 5주차 8종 파우치 파손 보완 건
+  inSkus.forEach(s=>{ const p=String(s.memo||'').split(/\s+\/\s+|\n/).map(x=>x.trim()).find(x=>/파손|불량|보완|클레임|지연|쇼트|결품/.test(x)); if(p) inH.push(`⚠ ${nmS(s)} — ${p}`); });
   const inWeek=d=>{ const x=PD(d); return x && x>=todayStart() && x<=weekAhead; };
   const nextDay=s=>[firstArr(s),arrDue(s)].find(d=>d&&inWeek(d))||'';   // 선입고일이 이번 주면 그날도 입고로 본다
   const nextArr=inSkus.filter(s=>nextDay(s));
