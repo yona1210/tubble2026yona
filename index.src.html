@@ -14701,16 +14701,78 @@ var PLAN_CATS=PLAN_CATS_BY_BRAND['터블'];
 var PLAN_CATCOLOR={'주방':'#3355FF','세탁':'#1E9E63','청소':'#17A2B8','기타':'#868a96','조리도구':'#E59A1C','식기·용기':'#d35400','청소·위생':'#16A085','수납·정리':'#9B59B6'};
 var planBrandFilter='전체';
 function setPlanBrand(b){ planBrandFilter=b; renderPlanning(); }
-var planView='board'; // board | priority | concept
+var planView='roadmap'; // roadmap | board | priority | concept
 function setPlanView(v){ planView=v; renderPlanning(); }
 function pEsc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(m){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m];}); }
 function planScore(o){ return (+o.market||0)+(+o.profit||0)+(+o.feas||0)+(+o.syn||0); }
 function planMargin(o){ return o.price>0?((o.price-o.cost)/o.price*100):0; }
 function planNum(v){ return (Math.round(v)||0).toLocaleString('ko-KR'); }
 function planEok(v){ return (v/1e8).toFixed(2)+'억'; }
+// [v194] 상품기획 ↔ 27년 추진 계획(로드맵) ↔ 출시 일정 연동
+//  · idea.phase: '1Q' | '4월 이후' | '검토'  · idea.when: '2월'·'3월'·'4월'·'2H'·'검토'
+//  · idea.link: 출시 일정(DATA.sku)의 품목명 — 연결되면 단계·목표 출시일을 출시 일정의 11단계 진행에서 자동으로 가져온다
+var PLAN_PHASES=[['1Q','27년 1분기 출시'],['4월 이후','27년 4월 이후 출시'],['검토','검토']];
+var PLAN_RM_HEAD={'주방':{bg:'#ff7fc8',fg:'#1E2761',sub:'대표색 핑크'},'세탁':{bg:'#ffd93d',fg:'#1E2761',sub:'대표색 옐로우'},'청소':{bg:'#1f2fa8',fg:'#fff',sub:'(욕실+리빙+에어) 대표색 블루'}};
+function planLinkedSku(o){ if(!o||!o.link) return null; return (DATA.sku||[]).filter(function(s){return !s.archived && s.nm===o.link;})[0]||null; }
+function planSkuStage(s){
+  var st=s.st9||[], on=function(i){ return st[i]==='doing'||st[i]==='done'; };
+  if(st[10]==='done') return '출시준비';
+  if(on(8)||on(9)) return '출시준비';
+  if(on(3)||on(6)||on(7)) return '개발중';
+  if(on(1)||on(2)||on(4)||on(5)) return '기획확정';
+  return '검토중';
+}
+function planSkuProg(s){ var st=(s.st9||[]).filter(function(x){return x&&x!=='na';}); var d=st.filter(function(x){return x==='done';}).length; return {done:d,total:st.length,pct:st.length?Math.round(d/st.length*100):0}; }
+function planSkuLaunch(s){ try{ var d=PD(s.launch); if(d) return d.getFullYear()+'.'+String(d.getMonth()+1).padStart(2,'0')+'.'+String(d.getDate()).padStart(2,'0'); }catch(e){} return s.launch||''; }
+function planSyncLinked(){
+  ((DATA.planning&&DATA.planning.ideas)||[]).forEach(function(o){ var s=planLinkedSku(o); if(!s) return; o.stage=planSkuStage(s); o.target=planSkuLaunch(s); });
+}
+function planRoadmapHtml(ideas){
+  var cats=['주방','세탁','청소'];
+  var lineup=(DATA.planning&&DATA.planning.lineup)||{};
+  var head='<div class="rmCell rmLbl" style="border:none;background:none;color:#7a8194;font-weight:600">터블 카테고리</div>'
+    +cats.map(function(c){ var h=PLAN_RM_HEAD[c]; return '<div class="rmHead" style="background:'+h.bg+';color:'+h.fg+'"><b>'+c+'</b> <span>'+h.sub+'</span></div>'; }).join('');
+  var row=function(lbl,cellFn,cls){ return '<div class="rmCell rmLbl'+(cls?' '+cls:'')+'">'+lbl+'</div>'+cats.map(function(c){ return '<div class="rmCell'+(cls?' '+cls:'')+'">'+cellFn(c)+'</div>'; }).join(''); };
+  var chip=function(o){
+    var s=planLinkedSku(o), p=s?planSkuProg(s):null, rv=o.phase==='검토';
+    var badge='<span class="rmWhen'+(rv?' rv':(o.phase==='1Q'?' q1':''))+'">'+pEsc(o.when||'-')+'</span>';
+    var sub = s ? '<div class="rmSub">'+pEsc(o.stage)+' · 진행 '+p.done+'/'+p.total+' · 출시 '+pEsc(s.launch||'-')+'</div>'
+                : '<div class="rmSub">'+pEsc(o.stage)+(o.owner?' · '+pEsc(o.owner):'')+'</div>';
+    var bar = s ? '<div class="rmBar"><i style="width:'+p.pct+'%"></i></div>' : '';
+    return '<div class="rmItem'+(o.phase==='1Q'?' q1':'')+'" onclick="openPlanningDetail('+o.id+')">'+badge+'<span class="rmNm">'+pEsc(o.nm)+'</span>'+sub+bar+'</div>';
+  };
+  var body=row('<b>현재 라인업</b>',function(c){ return (lineup[c]||[]).map(function(n){ return '<div class="rmLine">'+pEsc(n)+'</div>'; }).join('')||'<span class="rmNone">-</span>'; },'rmCur');
+  PLAN_PHASES.forEach(function(ph){
+    body+=row('<b>'+ph[1].replace(' 출시','<br>출시')+'</b>',function(c){
+      var its=ideas.filter(function(o){return (o.brand||'터블')==='터블' && o.phase===ph[0] && o.cat===c;});
+      return its.map(chip).join('')||'<span class="rmNone">-</span>';
+    }, ph[0]==='1Q'?'rmQ1':'');
+  });
+  var nophase=ideas.filter(function(o){return (o.brand||'터블')==='터블' && !o.phase;});
+  var extra=nophase.length?'<div style="margin-top:10px;font-size:11px;color:#7a8194">로드맵 단계 미지정 '+nophase.length+'건: '+nophase.map(function(o){return pEsc(o.nm);}).join(', ')+' — 카드 편집에서 로드맵 구분 지정</div>':'';
+  return '<div class="salesSec"><h4>27년 상품 추진 계획 <span class="secSub">1분기 출시 건은 출시 일정 11단계 진행과 자동 연동 · 항목 클릭 상세</span></h4>'
+    +'<div class="rmGrid">'+head+body+'</div>'+extra+'</div>';
+}
 (function initPlanning(){
   // CSS
   var css=`#tab-planning .kpi .v{font-size:22px}
+  .rmGrid{display:grid;grid-template-columns:120px repeat(3,minmax(0,1fr));gap:0;border-bottom:2px solid var(--navy)}
+  .rmHead{border-radius:8px 8px 0 0;margin:0 3px;padding:10px 12px;text-align:center;font-size:15px}
+  .rmHead span{font-size:11.5px;font-weight:600;margin-left:4px}
+  .rmCell{padding:12px 10px;border-top:1px solid #e4e8f2;min-width:0;display:flex;flex-direction:column;gap:7px;align-items:center;justify-content:center}
+  .rmCell.rmLbl{color:var(--navy);font-size:13px;text-align:center;line-height:1.35}
+  .rmCell.rmCur{background:#f4f6fb}.rmCell.rmQ1{background:#eef1fc}
+  .rmLine{font-size:12.5px;color:#4a5168}
+  .rmItem{width:100%;max-width:300px;background:#fff;border:1px solid #e4e8f2;border-radius:8px;padding:7px 10px;cursor:pointer;text-align:left}
+  .rmItem:hover{box-shadow:0 2px 8px rgba(30,39,97,.12)}
+  .rmItem.q1{border-color:#c2cdf2}
+  .rmWhen{display:inline-block;font-size:10.5px;font-weight:800;padding:1px 8px;border-radius:10px;border:1.5px solid var(--navy);color:var(--navy);margin-right:6px}
+  .rmWhen.q1{background:var(--navy);color:#fff}.rmWhen.rv{border-style:dashed;color:#7a8194;border-color:#9aa1b2}
+  .rmNm{font-size:12.5px;font-weight:700;color:var(--navy)}
+  .rmSub{font-size:10.5px;color:#7a8194;margin-top:4px}
+  .rmBar{height:4px;background:#eef0f4;border-radius:2px;margin-top:5px;overflow:hidden}.rmBar i{display:block;height:100%;background:var(--blue);border-radius:2px}
+  .rmNone{color:#c4c8d2;font-size:11px}
+  @media(max-width:760px){.rmGrid{grid-template-columns:70px repeat(3,minmax(0,1fr))}.rmHead span{display:none}}
   .planBoard{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
   .planCol{background:#f4f6fb;border:1px solid var(--line);border-radius:10px;padding:8px;min-width:0}
   .planColH{font-size:11.5px;font-weight:800;color:var(--navy);padding:3px 5px 9px;display:flex;justify-content:space-between;align-items:center}
@@ -14974,8 +15036,9 @@ function renderPlanning(){
   var body=document.getElementById('planningBody'); if(!body) return;
   var all=(DATA.planning&&DATA.planning.ideas)||[];
   // [v74] 브랜드/분류 필터 + 뷰 전환을 한 컨트롤바로 · [+가격정책·FAQ] 뷰 확장
-  var PLAN_VIEWS=[['board','파이프라인 보드'],['priority','우선순위 평가'],['concept','컨셉·수익성'],['pricePolicy','가격정책'],['faq','FAQ']];
-  if(!PLAN_VIEWS.some(function(v){return v[0]===planView;})) planView='board';
+  var PLAN_VIEWS=[['roadmap','27년 추진 계획'],['board','파이프라인 보드'],['priority','우선순위 평가'],['concept','컨셉·수익성'],['pricePolicy','가격정책'],['faq','FAQ']];
+  if(!PLAN_VIEWS.some(function(v){return v[0]===planView;})) planView='roadmap';
+  planSyncLinked();
   // 툴바 추가버튼 뷰별 스왑
   var addBtn=document.getElementById('planAddBtn');
   if(addBtn){
@@ -15018,7 +15081,7 @@ function renderPlanning(){
       +'<div class="kpi"><div class="v">'+((byStage['개발중']||0)+(byStage['출시준비']||0))+'</div><div class="l">개발·출시준비</div><div class="sub">곧 출시</div></div>'
       +'<div class="kpi"><div class="v">'+(ideas.length?avgScore.toFixed(1):'-')+'</div><div class="l">평균 종합점수</div><div class="sub">20점 만점 · 최고 '+(top?planScore(top):0)+(top?' ('+pEsc(top.nm)+')':'')+'</div></div>'
       +'<div class="kpi"><div class="v">'+planEok(revActive)+'</div><div class="l">진행 건 월 예상매출</div><div class="sub">기획확정+개발+출시준비</div></div></div>';
-    view = planView==='priority' ? planPriorityHtml(ideas) : planView==='concept' ? planConceptHtml(ideas) : planBoardHtml(ideas);
+    view = planView==='roadmap' ? planRoadmapHtml(ideas) : planView==='priority' ? planPriorityHtml(ideas) : planView==='concept' ? planConceptHtml(ideas) : planBoardHtml(ideas);
   }
   var ctrlBar='<div class="salesSec" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;margin-bottom:12px">'+leftFilter+viewSeg+'</div>';
   body.innerHTML = kpi + ctrlBar + view;
@@ -15261,7 +15324,7 @@ function planBoardHtml(ideas){
       var col=PLAN_CATCOLOR[o.cat]||'#868a96', bcol=PLAN_BRANDCOLOR[o.brand||'터블']||'#868a96';
       return '<div class="planCard" onclick="openPlanningDetail('+o.id+')"><div class="pcNm">'+pEsc(o.nm)+'</div>'
         +'<div class="pcMeta"><span><span class="planCatBadge" style="background:'+bcol+';color:#fff">'+pEsc(o.brand||'터블')+'</span> <span style="color:'+col+';font-weight:700">'+pEsc(o.cat)+'</span></span><span class="pcScore">★ '+planScore(o)+'</span></div>'
-        +'<div class="pcMeta"><span>목표 출시</span><span>'+pEsc(o.target||'-')+'</span></div></div>';
+        +'<div class="pcMeta"><span>목표 출시</span><span>'+pEsc(o.target||'-')+'</span></div>'+(o.link?'<div class="pcMeta"><span style="color:var(--blue);font-weight:700">출시 일정 연동</span><span>'+(function(){var s=planLinkedSku(o);if(!s)return '연결 끊김';var p=planSkuProg(s);return p.done+'/'+p.total+'단계';})()+'</span></div>':'')+'</div>';
     }).join('')||'<div style="font-size:10px;color:#c4c8d2;padding:10px 4px;text-align:center">-</div>';
     return '<div class="planCol"><div class="planColH">'+stg+'<span class="cnt">'+inStage.length+'</span></div>'+cards+'</div>';
   }).join('');
@@ -15320,7 +15383,7 @@ function openPlanningDetail(id){
   var m=document.createElement('div'); m.id='planDetailModal'; m.className='modal open';
   m.innerHTML='<div class="mbox" style="max-width:760px;width:100%;padding:0;max-height:90vh;overflow:auto">'
     +'<div class="pdHead"><div><span class="planCatBadge" style="background:'+bcol+';color:#fff">'+pEsc(o.brand||'터블')+'</span> <b style="font-size:16px;color:var(--navy)">'+pEsc(o.nm)+'</b>'
-      +'<div style="font-size:11px;color:#9aa1b2;margin-top:4px">'+pEsc(o.cat)+' · '+pEsc(o.stage)+' · 목표 '+pEsc(o.target||'-')+'</div></div>'
+      +'<div style="font-size:11px;color:#9aa1b2;margin-top:4px">'+pEsc(o.cat)+' · '+pEsc(o.stage)+' · 목표 '+pEsc(o.target||'-')+(o.when?' · 로드맵 '+pEsc(o.when):'')+'</div>'+(function(){var s=planLinkedSku(o);if(!s)return '';var p=planSkuProg(s);return '<div style="font-size:11.5px;color:var(--blue);margin-top:4px;font-weight:700">출시 일정 연동 — '+pEsc(s.nm)+' · 진행 '+p.done+'/'+p.total+'단계 ('+p.pct+'%) · 다음: '+pEsc(s.nextAction||'-')+'</div>';})()+'</div>'
       +'<div style="display:flex;gap:6px;flex-shrink:0"><button class="tbtn" onclick="this.closest(\'.modal\').remove()">닫기</button><button class="tbtn primary" onclick="this.closest(\'.modal\').remove();openPlanningEdit('+id+')">편집</button></div></div>'
     +'<div style="padding:16px 20px 20px">'
     + sec('💡 컨셉 / 아이디어', '<div class="pdRow"><b>타깃</b>'+pEsc(o.tgt||'-')+'</div><div class="pdRow"><b>컨셉</b>'+pEsc(o.concept||'-')+'</div><div class="pdRow"><b>차별점</b>'+pEsc(o.diff||'-')+'</div><div class="pdRow"><b>벤치마크</b>'+pEsc(o.bench||'-')+'</div>')
@@ -15361,6 +15424,8 @@ function openPlanningEdit(id){
     +'<div class="efield"><label>카테고리</label><select id="pe_cat">'+sel(planCats(o.brand||'터블'),o.cat)+'</select></div>'
     +'<div class="efield"><label>단계</label><select id="pe_stage">'+sel(PLAN_STAGES,o.stage)+'</select></div>'
     +txt('목표 출시 (예: 2026.10)','target',o.target)+'</div>'
+    +'<div class="efgrid"><div class="efield"><label>로드맵 구분</label><select id="pe_phase"><option value="">(미지정)</option>'+PLAN_PHASES.map(function(p){return '<option value="'+p[0]+'"'+(p[0]===o.phase?' selected':'')+'>'+p[1]+'</option>';}).join('')+'</select></div>'+txt('로드맵 시기 표기 (예: 4월, 2H)','when',o.when)
+    +'<div class="efield"><label>출시 일정 연결 (연결 시 단계·출시일 자동)</label><select id="pe_link"><option value="">(연결 안 함)</option>'+(DATA.sku||[]).filter(function(s){return !s.archived;}).map(function(s){return '<option value="'+pEsc(s.nm)+'"'+(s.nm===o.link?' selected':'')+'>'+pEsc(s.nm)+(s.round?' '+pEsc(s.round):'')+'</option>';}).join('')+'</select></div></div>'
     +'<div class="efield"><label>타깃 고객</label><input id="pe_tgt" value="'+pEsc(o.tgt||'')+'"></div>'
     +'<div class="efield"><label>핵심 컨셉</label><input id="pe_concept" value="'+pEsc(o.concept||'')+'"></div>'
     +'<div class="efgrid">'+txt('차별점','diff',o.diff)+txt('벤치마크','bench',o.bench)+'</div>'
@@ -15386,7 +15451,7 @@ function openPlanningEdit(id){
   m.querySelector('#peSave').onclick=function(){
     var g=function(k){return document.getElementById('pe_'+k);};
     var comps=[]; m.querySelectorAll('#pe_comps .compRow').forEach(function(r){ var n=r.querySelector('.cpName').value.trim(); if(!n) return; comps.push({name:n, price:+r.querySelector('.cpPrice').value||0, note:r.querySelector('.cpNote').value.trim()}); });
-    var v={ brand:g('brand').value, nm:g('nm').value.trim(), cat:g('cat').value, stage:g('stage').value, target:g('target').value.trim(),
+    var v={ brand:g('brand').value, nm:g('nm').value.trim(), cat:g('cat').value, stage:g('stage').value, target:g('target').value.trim(), phase:g('phase').value, when:g('when').value.trim(), link:g('link').value,
       tgt:g('tgt').value.trim(), concept:g('concept').value.trim(), diff:g('diff').value.trim(), bench:g('bench').value.trim(),
       marketRef:g('marketRef').value, competitors:comps, pricePolicy:g('pricePolicy').value.trim(), salesStrategy:g('salesStrategy').value.trim(), packageStrategy:g('packageStrategy').value.trim(),
       market:+g('market').value||0, profit:+g('profit').value||0, feas:+g('feas').value||0, syn:+g('syn').value||0,
